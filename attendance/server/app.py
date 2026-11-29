@@ -6,37 +6,44 @@ Receives RFID scans from:
   * Arduino UNO over USB serial (line "UID:31C1BA75\\n", reply "RESULT|line1|line2\\n")
   * ESP32 over Wi-Fi (POST /api/scan, form fields uid + device, header X-API-Key)
 
-Records attendance in SQLite, sends Telegram notifications, and serves a
-password-protected web dashboard.
+Records attendance, sends Telegram notifications, and serves a web dashboard.
 
-Run:  python app.py
+Configuration
+-------------
+The ONLY environment variable is DATABASE_URL (Postgres / Neon). When it is
+empty a local SQLite file is used. Everything else - school name, Telegram,
+rules, device API key, admin accounts - lives in the database and is edited
+on the dashboard's Settings page. On first visit you create the admin account.
+
+Run locally:  python app.py
 """
 
 import csv
-import hashlib
 import hmac
 import html
 import io
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from zoneinfo import ZoneInfo
 
 import requests
-from flask import (Flask, Response, flash, jsonify, redirect, render_template,
+from flask import (Flask, Response, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from jinja2 import DictLoader
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 # ---------------------------------------------------------------------------
-# Configuration (.env file + environment variables)
+# Environment: only DATABASE_URL (optionally from a local .env file)
 # ---------------------------------------------------------------------------
 def load_dotenv(path):
     """Minimal .env loader. Real environment variables take priority."""
@@ -56,63 +63,27 @@ def load_dotenv(path):
 
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-
-def env(name, default=""):
-    return os.environ.get(name, default).strip()
-
-
-def env_int(name, default):
-    try:
-        return int(env(name, str(default)))
-    except ValueError:
-        return default
-
-
-SCHOOL_NAME = env("SCHOOL_NAME", "My School")
-TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
-TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID")
-ADMIN_PASSWORD = env("ADMIN_PASSWORD", "admin123")
-DEVICE_API_KEY = env("DEVICE_API_KEY", "change-me")
-TIMEZONE = env("TIMEZONE", "Asia/Phnom_Penh")
-LATE_AFTER = env("LATE_AFTER", "07:30")
-CHECKOUT_AFTER_MINUTES = env_int("CHECKOUT_AFTER_MINUTES", 60)
-SCAN_COOLDOWN_SECONDS = env_int("SCAN_COOLDOWN_SECONDS", 10)
-SERIAL_PORT = env("SERIAL_PORT")
-SERIAL_BAUD = env_int("SERIAL_BAUD", 9600)
-PORT = env_int("PORT", 5000)
-TELEGRAM_MAX_WAIT = float(env("TELEGRAM_MAX_WAIT", "3") or 3)
-ON_VERCEL = bool(os.environ.get("VERCEL"))
-# Neon (via the Vercel Marketplace) sets DATABASE_URL. Empty = local SQLite file.
-DATABASE_URL = env("DATABASE_URL") or env("POSTGRES_URL")
+DATABASE_URL = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
 USE_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
-DB_PATH = env("DB_PATH", "/tmp/attendance.db" if ON_VERCEL else os.path.join(BASE_DIR, "attendance.db"))
-# Sessions must survive across serverless instances, so never use a random key
-# there. Set SECRET_KEY; otherwise derive a stable one from the other secrets.
-SECRET_KEY = env("SECRET_KEY") or hashlib.sha256(
-    f"attendance|{ADMIN_PASSWORD}|{DEVICE_API_KEY}".encode()).hexdigest()
-
-try:
-    TZ = ZoneInfo(TIMEZONE)
-except Exception:  # unknown zone or missing tzdata
-    print(f"[config] Unknown TIMEZONE '{TIMEZONE}', falling back to UTC+7")
-    from datetime import timezone
-    TZ = timezone(timedelta(hours=7))
-
-try:
-    _h, _m = LATE_AFTER.split(":")
-    LATE_AFTER_HM = f"{int(_h):02d}:{int(_m):02d}"
-except ValueError:
-    LATE_AFTER_HM = "07:30"
-
-
-def now():
-    return datetime.now(TZ)
+ON_VERCEL = bool(os.environ.get("VERCEL"))  # set by the Vercel platform itself
+# Not user configuration: SQLite path for local runs and tests.
+DB_PATH = os.environ.get("DB_PATH") or ("/tmp/attendance.db" if ON_VERCEL else os.path.join(BASE_DIR, "attendance.db"))
 
 
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
 SCHEMA_SQLITE = """
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admins (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS students (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     uid            TEXT NOT NULL UNIQUE,
@@ -142,10 +113,8 @@ CREATE INDEX IF NOT EXISTS idx_scans_uid_ts ON scans(uid, ts);
 CREATE INDEX IF NOT EXISTS idx_scans_ts ON scans(ts);
 CREATE INDEX IF NOT EXISTS idx_attendance_day ON attendance(day);
 """
-
-# Same schema for Postgres (Neon). Dates/times stay TEXT so both backends behave identically.
-SCHEMA_PG = (SCHEMA_SQLITE
-             .replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY"))
+# Same schema for Postgres. Dates/times stay TEXT so both backends behave identically.
+SCHEMA_PG = SCHEMA_SQLITE.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
 
 if USE_PG:
     import psycopg
@@ -166,6 +135,11 @@ class Conn:
             sql = sql.replace("?", "%s")
         return self.raw.execute(sql, params)
 
+    def lock(self, key):
+        """Serialize work on `key` across serverless instances (Postgres only)."""
+        if USE_PG:
+            self.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))
+
 
 @contextmanager
 def db():
@@ -182,20 +156,113 @@ def db():
         raw.commit()
     except Exception:
         raw.rollback()
-        raw.close()
         raise
-    raw.close()
+    finally:
+        raw.close()
 
 
-def init_db():
-    with db() as conn:
-        if USE_PG:
-            conn.raw.execute("SELECT pg_advisory_xact_lock(424242)")  # avoid concurrent DDL on cold starts
-            for stmt in SCHEMA_PG.split(";"):
-                if stmt.strip():
-                    conn.raw.execute(stmt)
-        else:
-            conn.raw.executescript(SCHEMA_SQLITE)
+# ---------------------------------------------------------------------------
+# Settings (stored in the `settings` table)
+# ---------------------------------------------------------------------------
+DEFAULTS = {
+    "school_name": "My School",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "timezone": "Asia/Phnom_Penh",
+    "late_after": "07:30",
+    "checkout_after_minutes": "60",
+    "scan_cooldown_seconds": "10",
+    "telegram_max_wait": "3",
+    "serial_port": "",      # local server only (Arduino UNO over USB)
+    "serial_baud": "9600",
+}
+GENERATED = {  # created once with random values
+    "secret_key": lambda: secrets.token_hex(32),
+    "device_api_key": lambda: secrets.token_urlsafe(18),
+}
+
+
+class Settings(dict):
+    def int(self, key):
+        try:
+            return int(self.get(key) or DEFAULTS.get(key, 0))
+        except ValueError:
+            return int(DEFAULTS.get(key, 0))
+
+    def float(self, key):
+        try:
+            return float(self.get(key) or DEFAULTS.get(key, 0))
+        except ValueError:
+            return float(DEFAULTS.get(key, 0))
+
+    @property
+    def tz(self):
+        try:
+            return ZoneInfo(self.get("timezone") or "Asia/Phnom_Penh")
+        except Exception:
+            return timezone(timedelta(hours=7))
+
+    @property
+    def late_after(self):
+        try:
+            h, m = (self.get("late_after") or "07:30").split(":")
+            return f"{int(h):02d}:{int(m):02d}"
+        except ValueError:
+            return "07:30"
+
+    def now(self):
+        return datetime.now(self.tz)
+
+
+def load_settings(conn):
+    cfg = Settings(DEFAULTS)
+    for r in conn.execute("SELECT key, value FROM settings").fetchall():
+        cfg[r["key"]] = r["value"]
+    return cfg
+
+
+def save_settings(conn, values):
+    for k, v in values.items():
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, str(v)))
+
+
+_db_ready = False
+_db_ready_lock = threading.Lock()
+_secret_key = None
+
+
+def ensure_db():
+    """Create tables and generated secrets once per process."""
+    global _db_ready, _secret_key
+    if _db_ready:
+        return
+    with _db_ready_lock:
+        if _db_ready:
+            return
+        with db() as conn:
+            if USE_PG:
+                conn.lock("schema-init")  # avoid concurrent DDL on parallel cold starts
+                for stmt in SCHEMA_PG.split(";"):
+                    if stmt.strip():
+                        conn.raw.execute(stmt)
+            else:
+                conn.raw.executescript(SCHEMA_SQLITE)
+            for key, make in GENERATED.items():
+                # DO NOTHING keeps the first value if two instances race
+                conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                             "ON CONFLICT(key) DO NOTHING", (key, make()))
+            _secret_key = conn.execute("SELECT value FROM settings WHERE key = 'secret_key'").fetchone()["value"]
+        _db_ready = True
+
+
+def get_cfg():
+    """Settings for the current request (loaded once per request)."""
+    if "cfg" not in g:
+        ensure_db()
+        with db() as conn:
+            g.cfg = load_settings(conn)
+    return g.cfg
 
 
 # ---------------------------------------------------------------------------
@@ -222,68 +289,74 @@ def fmt_reply(result, line1, line2=""):
 
 
 # ---------------------------------------------------------------------------
-# Telegram (never blocks the scan, never crashes)
+# Telegram (never blocks the scan for long, never crashes)
 # ---------------------------------------------------------------------------
-def _telegram_send_one(chat_id, text, timeout):
+def telegram_post(token, chat_id, text, timeout=10):
+    return requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={
+        "chat_id": chat_id, "text": text,
+        "parse_mode": "HTML", "disable_web_page_preview": "true",
+    }, timeout=timeout)
+
+
+def _telegram_send_one(token, chat_id, text, timeout):
     try:
-        r = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", data={
-            "chat_id": chat_id, "text": text,
-            "parse_mode": "HTML", "disable_web_page_preview": "true",
-        }, timeout=timeout)
+        r = telegram_post(token, chat_id, text, timeout)
         if r.status_code != 200:
             print(f"[telegram] {chat_id}: HTTP {r.status_code} {r.text[:200]}")
     except Exception as e:
         print(f"[telegram] {chat_id}: {e}")
 
 
-def telegram_notify(text, parent_chat_id=None, teacher=True):
+def telegram_notify(cfg, text, parent_chat_id=None, teacher=True):
     """Fire-and-forget. Never raises.
 
     Local server: pure background threads, the scan reply is never delayed.
-    Vercel: there is no long-lived process, and threads may be frozen once the
-    response is sent, so we send in parallel threads and wait at most
-    TELEGRAM_MAX_WAIT seconds before replying (usually ~0.3 s).
+    Vercel: there is no long-lived process and threads may be frozen once the
+    response is sent, so we send in parallel and wait at most
+    `telegram_max_wait` seconds before replying (usually ~0.3 s).
     """
-    if not TELEGRAM_BOT_TOKEN:
+    token = cfg.get("telegram_bot_token", "").strip()
+    if not token:
         return
     chat_ids = []
-    if teacher and TELEGRAM_CHAT_ID:
-        chat_ids.append(TELEGRAM_CHAT_ID)
+    teacher_id = cfg.get("telegram_chat_id", "").strip()
+    if teacher and teacher_id:
+        chat_ids.append(teacher_id)
     if parent_chat_id and parent_chat_id.strip() and parent_chat_id.strip() not in chat_ids:
         chat_ids.append(parent_chat_id.strip())
     threads = [threading.Thread(target=_telegram_send_one, daemon=True,
-                                args=(cid, text, (2, 3) if ON_VERCEL else 10)) for cid in chat_ids]
+                                args=(token, cid, text, (2, 3) if ON_VERCEL else 10)) for cid in chat_ids]
     for t in threads:
         t.start()
     if ON_VERCEL:
-        deadline = time.monotonic() + TELEGRAM_MAX_WAIT
+        deadline = time.monotonic() + cfg.float("telegram_max_wait")
         for t in threads:
             t.join(max(0.0, deadline - time.monotonic()))
 
 
-def msg_check_in(st, day, t, late):
+def msg_check_in(cfg, st, day, t, late):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
     status = "⚠️ <b>LATE</b>" if late else "🟢 On time"
-    return (f"✅ <b>Check-in</b> — {e(SCHOOL_NAME)}\n"
+    return (f"✅ <b>Check-in</b> — {e(cfg['school_name'])}\n"
             f"👤 {e(st['name'])}{code}\n"
             f"🏫 Class: {e(st['class_name'] or '-')}\n"
             f"🕒 {day} {t}\n"
             f"{status}")
 
 
-def msg_check_out(st, day, t, check_in):
+def msg_check_out(cfg, st, day, t, check_in):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
-    return (f"🏠 <b>Check-out</b> — {e(SCHOOL_NAME)}\n"
+    return (f"🏠 <b>Check-out</b> — {e(cfg['school_name'])}\n"
             f"👤 {e(st['name'])}{code}\n"
             f"🏫 Class: {e(st['class_name'] or '-')}\n"
             f"🕒 {day} {t}\n"
             f"Arrived at {check_in}")
 
 
-def msg_unknown(uid, day, t):
-    return (f"🚫 <b>Unknown card scanned</b> — {html.escape(SCHOOL_NAME)}\n"
+def msg_unknown(cfg, uid, day, t):
+    return (f"🚫 <b>Unknown card scanned</b> — {html.escape(cfg['school_name'])}\n"
             f"UID: <code>{html.escape(uid)}</code>\n"
             f"🕒 {day} {t}")
 
@@ -299,24 +372,21 @@ def process_scan(raw_uid, source="unknown"):
     uid = normalize_uid(raw_uid)
     if not uid:
         return fmt_reply("DENY", "Invalid card", "")
+    ensure_db()
 
     with scan_lock:
-        ts = now()
-        day = ts.strftime("%Y-%m-%d")
-        hm = ts.strftime("%H:%M")
-        hms = ts.strftime("%H:%M:%S")
-        notify = None  # (text, parent_chat_id, teacher)
-
+        notify = None  # (text, parent_chat_id)
         with db() as conn:
-            if USE_PG:
-                # Serverless: several instances may handle scans at once.
-                # Serialize per card UID for the duration of this transaction.
-                conn.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (uid,))
-            st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
+            # Serverless: several instances may handle scans at once.
+            conn.lock("scan:" + uid)
+            cfg = load_settings(conn)
+            ts = cfg.now()
+            day, hm, hms = ts.strftime("%Y-%m-%d"), ts.strftime("%H:%M"), ts.strftime("%H:%M:%S")
 
+            st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
             if st is None:
                 result, reply = "DENY", fmt_reply("DENY", "Unknown card", uid)
-                notify = (msg_unknown(uid, day, hms), None, True)
+                notify = (msg_unknown(cfg, uid, day, hms), None)
             else:
                 name = lcd_name(st["name"])
                 last = conn.execute(
@@ -326,36 +396,34 @@ def process_scan(raw_uid, source="unknown"):
                 if last:
                     try:
                         age = (ts - datetime.fromisoformat(last["ts"])).total_seconds()
-                        recent = 0 <= age < SCAN_COOLDOWN_SECONDS
+                        recent = 0 <= age < cfg.int("scan_cooldown_seconds")
                     except ValueError:
                         pass
 
-                att = conn.execute(
-                    "SELECT * FROM attendance WHERE student_id = ? AND day = ?",
-                    (st["id"], day)).fetchone()
+                att = conn.execute("SELECT * FROM attendance WHERE student_id = ? AND day = ?",
+                                   (st["id"], day)).fetchone()
 
                 if recent:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Already scanned")
                 elif att is None or not att["check_in"]:
-                    late = hm > LATE_AFTER_HM
-                    status = "Late" if late else "Present"
+                    late = hm > cfg.late_after
                     conn.execute(
                         "INSERT INTO attendance (student_id, day, check_in, status) "
                         "VALUES (?, ?, ?, ?) ON CONFLICT(student_id, day) DO UPDATE "
                         "SET check_in = excluded.check_in, status = excluded.status",
-                        (st["id"], day, hms, status))
+                        (st["id"], day, hms, "Late" if late else "Present"))
                     result = "IN"
                     reply = fmt_reply("IN", f"Hi {name}", f"IN {hm} {'LATE' if late else 'OK'}")
-                    notify = (msg_check_in(st, day, hms, late), st["parent_chat_id"], True)
+                    notify = (msg_check_in(cfg, st, day, hms, late), st["parent_chat_id"])
                 elif att["check_out"]:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Done for today")
                 else:
-                    cin = datetime.combine(ts.date(), datetime.strptime(att["check_in"], "%H:%M:%S").time(), TZ)
-                    if ts - cin >= timedelta(minutes=CHECKOUT_AFTER_MINUTES):
+                    cin = datetime.combine(ts.date(), datetime.strptime(att["check_in"], "%H:%M:%S").time(), ts.tzinfo)
+                    if ts - cin >= timedelta(minutes=cfg.int("checkout_after_minutes")):
                         conn.execute("UPDATE attendance SET check_out = ? WHERE id = ?", (hms, att["id"]))
                         result = "OUT"
                         reply = fmt_reply("OUT", f"Bye {name}", f"OUT {hm}")
-                        notify = (msg_check_out(st, day, hms, att["check_in"][:5]), st["parent_chat_id"], True)
+                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["parent_chat_id"])
                     else:
                         result = "INFO"
                         reply = fmt_reply("INFO", f"Hi {name}", f"Already IN {att['check_in'][:5]}")
@@ -364,18 +432,18 @@ def process_scan(raw_uid, source="unknown"):
                          (uid, ts.isoformat(timespec="seconds"), result, source))
 
     if notify:
-        telegram_notify(*notify)
+        telegram_notify(cfg, *notify)
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}")
     return reply
 
 
 # ---------------------------------------------------------------------------
-# Serial bridge for Arduino UNO
+# Serial bridge for Arduino UNO (local server only)
 # ---------------------------------------------------------------------------
-serial_status = {"enabled": bool(SERIAL_PORT), "connected": False, "error": ""}
+serial_status = {"enabled": False, "port": "", "connected": False, "error": ""}
 
 
-def serial_worker():
+def serial_worker(port, baud):
     try:
         import serial  # pyserial
     except ImportError:
@@ -385,12 +453,12 @@ def serial_worker():
 
     while True:
         try:
-            print(f"[serial] opening {SERIAL_PORT} @ {SERIAL_BAUD}")
-            with serial.Serial(SERIAL_PORT, SERIAL_BAUD, timeout=1) as ser:
+            print(f"[serial] opening {port} @ {baud}")
+            with serial.Serial(port, baud, timeout=1) as ser:
                 serial_status.update(connected=True, error="")
                 time.sleep(2)  # UNO resets when the port opens
                 ser.reset_input_buffer()
-                print(f"[serial] connected to {SERIAL_PORT}")
+                print(f"[serial] connected to {port}")
                 while True:
                     line = ser.readline().decode("ascii", errors="ignore").strip()
                     if not line.startswith("UID:"):
@@ -411,173 +479,433 @@ TEMPLATES = {
 "base.html": """<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Attendance{% endblock %} · {{ school }}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;600&display=swap" rel="stylesheet">
+<title>{% block title %}Attendance{% endblock %} – {{ school }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f5f6f8;--card:#fff;--ink:#1d2433;--mute:#6b7383;--line:#e3e6eb;--pri:#2457d6;
---ok:#18864b;--okbg:#e3f5ea;--late:#a15c00;--latebg:#fff1d6;--bad:#c0262d;--badbg:#fde5e6;--info:#3d5a99;--infobg:#e6ecf8}
+:root{
+  --navy:#14213D; --navy-2:#24365E; --paper:#F4F6FA; --surface:#FFFFFF; --line:#E1E6EF; --line-2:#EEF1F6;
+  --ink:#1A2234; --mute:#5B6577; --gold:#F2B705; --gold-soft:#FFF6D6;
+  --ok:#1E7B4F; --ok-bg:#E3F3EA; --late:#9A5B00; --late-bg:#FDEFD3; --bad:#B42318; --bad-bg:#FDE7E4;
+  --info:#33508F; --info-bg:#E8EDF8;
+  --font:"Kantumruy Pro","Noto Sans Khmer","Khmer OS",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Khmer","Khmer OS",sans-serif}
-a{color:var(--pri);text-decoration:none} a:hover{text-decoration:underline}
-header{background:#1d2433;color:#fff}
-header .in{max-width:1100px;margin:auto;padding:10px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-header b{font-size:16px;margin-right:auto}
-header a{color:#c9d3ea;padding:4px 2px} header a.on{color:#fff;border-bottom:2px solid #fff}
-main{max-width:1100px;margin:auto;padding:16px}
-h1{font-size:20px;margin:4px 0 14px} h2{font-size:16px;margin:0 0 10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
-.stat .n{font-size:28px;font-weight:600;line-height:1.1} .stat .l{color:var(--mute);font-size:13px}
-.stat.ok .n{color:var(--ok)} .stat.late .n{color:var(--late)} .stat.bad .n{color:var(--bad)}
-.grid2{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--font)}
+a{color:var(--navy-2);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
+.num,td.t,.time{font-variant-numeric:tabular-nums}
+
+/* top bar */
+.bar{background:var(--navy);color:#fff}
+.bar .in{max-width:1180px;margin:auto;padding:0 20px;height:60px;display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:#fff;text-decoration:none;white-space:nowrap;margin-right:auto}
+.brand i{width:12px;height:12px;border-radius:3px;background:var(--gold);transform:rotate(45deg);flex:none}
+.nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav a{color:#C8D2E8;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:15px;white-space:nowrap}
+.nav a:hover{color:#fff;background:rgba(255,255,255,.08)}
+.nav a.on{color:var(--navy);background:#fff;font-weight:600}
+.nav a.cta{color:var(--navy);background:var(--gold);font-weight:600}
+
+main{max-width:1180px;margin:auto;padding:28px 20px 60px}
+h1{font-size:26px;line-height:1.25;margin:0 0 18px;font-weight:700}
+h2{font-size:18px;margin:0;font-weight:600}
+.sub{color:var(--mute);margin:0 0 4px}
+.mute{color:var(--mute);font-size:14px}
+.hint{color:var(--mute);font-size:13px;margin-top:4px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.panel-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line-2)}
+.panel-b{padding:18px 20px}
+.stack-gap>*+*{margin-top:18px}
+
+/* hero: arrival summary */
+.hero{margin:0 0 26px}
+.hero .date{color:var(--mute);font-size:15px;margin:0 0 4px}
+.hero h1{font-size:clamp(26px,4vw,38px);margin:0 0 16px;letter-spacing:-.01em}
+.meter{display:flex;height:16px;border-radius:99px;overflow:hidden;background:var(--line);max-width:760px}
+.meter span{display:block;height:100%}
+.meter .s-ok{background:var(--ok)} .meter .s-late{background:#E0A100} .meter .s-bad{background:#E9B9B3}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;font-size:15px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend b{font-weight:700}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
+
+/* class groups */
+.cls+.cls{border-top:1px solid var(--line)}
+.cls-h{display:flex;justify-content:space-between;align-items:baseline;padding:14px 20px 6px}
+.cls-h h2{font-size:16px}
+table{width:100%;border-collapse:collapse}
+table.roll{table-layout:fixed}
+table.roll td:first-child{overflow-wrap:break-word}
+th{font-size:13px;font-weight:500;color:var(--mute);text-align:left;padding:6px 20px}
+td{padding:10px 20px;border-top:1px solid var(--line-2);vertical-align:middle}
+td.t{white-space:nowrap;color:var(--ink)}
+td.t.empty{color:#A3ABBA}
+.who{display:flex;align-items:center;gap:12px}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
+.av.Present{background:var(--ok-bg);color:var(--ok)} .av.Late{background:var(--late-bg);color:var(--late)} .av.Absent{background:#EEF1F6;color:#8A93A5}
+.who small{display:block;color:var(--mute);font-size:13px;line-height:1.2}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.p-Present,.p-IN,.p-OUT{background:var(--ok-bg);color:var(--ok)}
+.p-Late{background:var(--late-bg);color:var(--late)}
+.p-Absent,.p-DENY{background:var(--bad-bg);color:var(--bad)}
+.p-INFO{background:var(--info-bg);color:var(--info)}
+.empty-state{padding:36px 20px;text-align:center;color:var(--mute)}
+
+/* arrivals feed */
+.live{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--mute)}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(30,123,79,.5);animation:pulse 2s infinite}
+.live.off i{background:#A3ABBA;animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(30,123,79,0)}100%{box-shadow:0 0 0 0 rgba(30,123,79,0)}}
+@media (prefers-reduced-motion:reduce){.live i{animation:none}}
+.feed{list-style:none;margin:0;padding:6px 0;max-height:560px;overflow-y:auto}
+.feed li{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;padding:9px 20px}
+.feed li+li{border-top:1px solid var(--line-2)}
+.feed .time{color:var(--mute);font-size:14px}
+.feed .nm{min-width:0;overflow-wrap:anywhere}
+.feed .nm small{display:block;font-size:13px;color:var(--mute)}
+.feed .uid{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+
+/* forms */
+label{display:block;font-size:14px;font-weight:500;margin-bottom:5px}
+input,select{font:inherit;font-size:15px;color:var(--ink);padding:9px 12px;border:1px solid #CBD2DE;border-radius:9px;background:#fff;width:100%}
+input:focus{border-color:var(--navy-2);outline:3px solid rgba(242,183,5,.45);outline-offset:0}
+input[type=checkbox]{width:auto;accent-color:var(--navy)}
+.field{margin-bottom:14px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px 16px;align-items:start}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.row>.grow{flex:1 1 180px}
+.btn,button{font:inherit;font-size:15px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:9px;border:1px solid var(--navy);background:var(--navy);color:#fff;display:inline-block;text-decoration:none;line-height:1.3}
+.btn:hover,button:hover{background:var(--navy-2)}
+.btn.ghost,button.ghost{background:#fff;color:var(--navy);border-color:#CBD2DE}
+.btn.ghost:hover,button.ghost:hover{border-color:var(--navy);background:#fff}
+button.link-danger{background:none;border:0;color:var(--bad);padding:0;font-weight:500;font-size:14px}
+button.link-danger:hover{text-decoration:underline;background:none}
+.actions{display:flex;gap:14px;align-items:center;justify-content:flex-end}
+.actions a{font-size:14px}
+.flash{padding:11px 16px;border-radius:10px;margin-bottom:18px;background:var(--info-bg);color:var(--info);border:1px solid #D3DCF0}
+.flash.error{background:var(--bad-bg);color:var(--bad);border-color:#F6CBC5}
+.flash.ok{background:var(--ok-bg);color:var(--ok);border-color:#C3E6D2}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:13px ui-monospace,Consolas,monospace;padding:6px 12px;border-radius:99px;border:1px dashed var(--bad);color:var(--bad);background:#fff;cursor:pointer}
+.chip:hover{background:var(--bad-bg)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.key{font:15px ui-monospace,Consolas,monospace;background:var(--gold-soft);border:1px solid #F0DB93}
+.result{margin-top:12px;padding:10px 12px;border-radius:9px;background:var(--paper);font-size:14px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
 .tw{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--mute);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
-td.name{white-space:normal}
-.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600}
-.p-Present,.p-IN,.p-OUT{background:var(--okbg);color:var(--ok)}
-.p-Late{background:var(--latebg);color:var(--late)}
-.p-Absent,.p-DENY{background:var(--badbg);color:var(--bad)}
-.p-INFO{background:var(--infobg);color:var(--info)}
-form.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
-label{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
-input,select{font:inherit;padding:7px 9px;border:1px solid #cbd0d8;border-radius:7px;background:#fff;width:100%}
-.f{flex:1 1 160px}
-button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;border:1px solid var(--pri);background:var(--pri);color:#fff;display:inline-block}
-.btn.sec,button.sec{background:#fff;color:var(--pri)} button.danger{background:#fff;color:var(--bad);border-color:var(--bad);padding:3px 10px;font-size:13px}
-.flash{padding:9px 12px;border-radius:8px;margin-bottom:12px;background:var(--infobg);color:var(--info)}
-.flash.error{background:var(--badbg);color:var(--bad)} .flash.ok{background:var(--okbg);color:var(--ok)}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;padding:3px 10px;border-radius:99px;border:1px dashed var(--bad);color:var(--bad);background:#fff;cursor:pointer}
-.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
-.mute{color:var(--mute);font-size:13px}
-.log td{padding:5px 6px;font-size:13px}
-@media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}
+
+/* auth pages */
+.auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--navy)}
+.auth .panel{width:100%;max-width:400px;padding:30px}
+.auth .brand{color:var(--navy);margin:0 0 6px;font-size:20px}
+.auth .brand i{width:14px;height:14px}
+
+@media (max-width:900px){.layout,.cols{grid-template-columns:1fr}}
+@media (max-width:560px){
+  main{padding:20px 14px 48px}
+  .bar .in{padding:12px 14px 10px;gap:8px;height:auto;flex-wrap:wrap}
+  .brand{width:100%}
+  .nav{width:100%;margin:0 -4px}
+  table.roll col:nth-child(2){width:62px} table.roll col:nth-child(4){width:84px}
+  table.roll .av{display:none}
+  table.roll .pill{padding:2px 8px;font-size:12px}
+  .hide-sm{display:none}
+  th,td,.cls-h,.panel-h,.panel-b,.feed li{padding-left:14px;padding-right:14px}
+}
 </style></head><body>
-{% if session.get('admin') %}
-<header><div class="in"><b>📇 {{ school }}</b>
+{% if active %}
+<header class="bar"><div class="in">
+<a class="brand" href="{{ url_for('today') }}"><i></i>{{ school }}</a>
+<nav class="nav">
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}">Today</a>
-<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
 <a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}">History</a>
+{% if g.get('admin') %}
+<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
 <a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}">Export</a>
-<a href="{{ url_for('logout') }}">Logout</a></div></header>
-{% endif %}
+<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}">Settings</a>
+<a href="{{ url_for('logout') }}" title="Signed in as {{ g.admin.username }}">Log out</a>
+{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}
+</nav></div></header>
 <main>
-{% if db_warning %}<div class="flash error">⚠️ {{ db_warning }}</div>{% endif %}
+{% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
 {% block body %}{% endblock %}
-</main></body></html>""",
+</main>
+{% else %}
+<div class="auth"><div class="panel">
+{% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
+{% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+{% block auth %}{% endblock %}
+</div></div>
+{% endif %}
+</body></html>""",
 
-"login.html": """{% extends 'base.html' %}{% block title %}Login{% endblock %}{% block body %}
-<div class="card" style="max-width:360px;margin:60px auto">
-<h1>📇 {{ school }}</h1><p class="mute">Attendance dashboard</p>
-<form method="post"><label>Admin password</label>
-<input type="password" name="password" autofocus required>
-<p><button style="width:100%">Log in</button></p></form></div>{% endblock %}""",
+"setup.html": """{% extends 'base.html' %}{% block title %}Set up{% endblock %}{% block auth %}
+<p class="brand"><i></i>Attendance</p>
+<h1 style="font-size:22px;margin:0 0 6px">Create the admin account</h1>
+<p class="mute" style="margin:0 0 20px">You only do this once. After that, this page is closed and admins sign in with the account below.</p>
+<form method="post">
+<div class="field"><label for="school_name">School name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="username">Username</label><input id="username" name="username" required autocomplete="username" value="admin"></div>
+<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+<div class="field"><label for="password2">Repeat password</label><input id="password2" type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
+<button style="width:100%;margin-top:6px">Create account</button></form>{% endblock %}""",
 
-"report.html": """<div class="stats">
-<div class="stat"><div class="n">{{ counts.total }}</div><div class="l">Students</div></div>
-<div class="stat ok"><div class="n">{{ counts.present }}</div><div class="l">On time</div></div>
-<div class="stat late"><div class="n">{{ counts.late }}</div><div class="l">Late</div></div>
-<div class="stat bad"><div class="n">{{ counts.absent }}</div><div class="l">Absent</div></div>
+"login.html": """{% extends 'base.html' %}{% block title %}Admin login{% endblock %}{% block auth %}
+<p class="brand"><i></i>{{ school }}</p>
+<p class="mute" style="margin:0 0 22px">Admin login for the attendance dashboard</p>
+<form method="post">
+<div class="field"><label for="username">Username</label><input id="username" name="username" required autofocus autocomplete="username"></div>
+<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
+<button style="width:100%;margin-top:6px">Log in</button></form>
+<p style="margin:18px 0 0;text-align:center"><a href="{{ url_for('today') }}">View today's attendance without logging in</a></p>{% endblock %}""",
+
+"hero.html": """<section class="hero">
+<p class="date">{{ day_label }}</p>
+{% if counts.total %}
+<h1><span class="num">{{ counts.present + counts.late }}</span> of <span class="num">{{ counts.total }}</span> students {{ 'arrived' if past else 'have arrived' }}</h1>
+<div class="meter" role="img" aria-label="{{ counts.present }} on time, {{ counts.late }} late, {{ counts.absent }} absent">
+<span class="s-ok" style="width:{{ 100 * counts.present / counts.total }}%"></span><span class="s-late" style="width:{{ 100 * counts.late / counts.total }}%"></span><span class="s-bad" style="width:{{ 100 * counts.absent / counts.total }}%"></span>
 </div>
-<div class="card"><h2>Students · {{ day }}</h2><div class="tw"><table>
-<tr><th>Name</th><th>ID</th><th>Class</th><th>Check-in</th><th>Check-out</th><th>Status</th></tr>
-{% for r in rows %}<tr><td class="name">{{ r.name }}</td><td>{{ r.student_code or '' }}</td><td>{{ r.class_name or '' }}</td>
-<td>{{ r.check_in or '–' }}</td><td>{{ r.check_out or '–' }}</td><td><span class="pill p-{{ r.status }}">{{ r.status }}</span></td></tr>
-{% else %}<tr><td colspan="6" class="mute">No students yet — <a href="{{ url_for('students') }}">register one</a>.</td></tr>{% endfor %}
-</table></div></div>""",
+<div class="legend">
+<span><i style="background:var(--ok)"></i><b class="num">{{ counts.present }}</b> on time</span>
+<span><i style="background:#E0A100"></i><b class="num">{{ counts.late }}</b> late</span>
+<span><i style="background:#E9B9B3"></i><b class="num">{{ counts.absent }}</b> absent</span>
+</div>
+{% else %}<h1>No students registered yet</h1>
+{% if g.admin %}<a class="btn" href="{{ url_for('students') }}">Register students</a>{% else %}<p class="mute">An admin needs to register the students' cards first.</p>{% endif %}
+{% endif %}
+</section>""",
+
+"classes.html": """{% if groups %}<div class="panel">
+{% for g_name, g_rows in groups %}<section class="cls">
+<div class="cls-h"><h2>{{ g_name }}</h2><span class="mute num">{{ g_rows|rejectattr('status','equalto','Absent')|list|length }} of {{ g_rows|length }} in</span></div>
+<div class="tw"><table class="roll">
+<colgroup><col><col style="width:110px"><col class="hide-sm" style="width:110px"><col style="width:120px"></colgroup>
+<thead><tr><th>Student</th><th>Arrived</th><th class="hide-sm">Left</th><th>Status</th></tr></thead>
+<tbody>{% for r in g_rows %}<tr>
+<td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.name[:1] }}</span><div>{{ r.name }}{% if r.student_code %}<small>{{ r.student_code }}</small>{% endif %}</div></div></td>
+<td class="t{{ ' empty' if not r.check_in }}">{{ r.check_in[:5] if r.check_in else '—' }}</td>
+<td class="t hide-sm{{ ' empty' if not r.check_out }}">{{ r.check_out[:5] if r.check_out else '—' }}</td>
+<td><span class="pill p-{{ r.status }}">{{ 'On time' if r.status == 'Present' else r.status }}</span></td>
+</tr>{% endfor %}</tbody></table></div></section>{% endfor %}
+</div>{% endif %}""",
 
 "today.html": """{% extends 'base.html' %}{% block title %}Today{% endblock %}{% block body %}
-<h1>Today · {{ day }}</h1>
-<div class="grid2"><div>{% include 'report.html' %}</div>
-<div>
-<div class="card"><h2>Simulate scan</h2>
+{% include 'hero.html' %}
+<div class="layout">
+<div>{% include 'classes.html' %}</div>
+<aside class="stack-gap">
+<div class="panel">
+<div class="panel-h"><h2>Arrivals</h2><span class="live" id="live"><i></i><span>Live</span></span></div>
+<ul class="feed" id="feed"><li><span></span><span class="mute">Loading…</span><span></span></li></ul>
+</div>
+{% if g.admin %}
+<div class="panel"><div class="panel-h"><h2>Try a card</h2></div><div class="panel-b">
 <form class="row" method="post" action="{{ url_for('simulate') }}">
-<div class="f"><input name="uid" placeholder="Card UID e.g. 31C1BA75" required class="mono"></div><button>Scan</button></form>
-{% if last_reply %}<p class="mono mute" style="margin:8px 0 0">→ {{ last_reply }}</p>{% endif %}</div>
-<div class="card"><h2>Telegram</h2>
-<form method="post" action="{{ url_for('test_telegram') }}"><button class="sec">Send test message</button></form>
-<p class="mute" style="margin:8px 0 0">{{ 'Bot token set' if tg_ok else 'TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set in .env' }}.
-Serial: {{ serial_text }}</p></div>
-<div class="card"><h2>Live scan log <span class="mute" id="upd"></span></h2>
-<div class="tw"><table class="log" id="log"><tr><td class="mute">Loading…</td></tr></table></div></div>
+<div class="grow"><label for="uid" class="mute" style="font-weight:400">Card UID, without a reader</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div><button>Scan</button></form>
+{% if last_reply %}<div class="result">Reader would show: <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ last_reply.split('|')[0] }}</span></div>{% endif %}
 </div></div>
+<div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">{% if tg_ok %}Messages go to the teacher group and to parents with a chat ID.{% else %}Not set up yet. Add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
+{% if serial_text %}<br>Arduino UNO: {{ serial_text }}{% endif %}</p>
+<form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">Send test message</button></form>
+</div></div>
+{% endif %}
+</aside></div>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LABEL = {IN:'In', OUT:'Out', INFO:'Again', DENY:'Denied'};
 async function refresh(){
+  const live = document.getElementById('live');
   try{
     const r = await fetch('{{ url_for('api_scans') }}', {cache:'no-store'});
     if(!r.ok) throw 0;
     const data = await r.json();
-    document.getElementById('log').innerHTML = data.length ? data.map(s =>
-      `<tr><td>${esc(s.time)}</td><td><span class="pill p-${esc(s.result)}">${esc(s.result)}</span></td>
-       <td>${s.name ? esc(s.name) : `<span class="mono">${esc(s.uid)}</span>`}
-       ${s.registered ? '' : `<br><a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register this card →</a>`}</td>
-       <td class="mute">${esc(s.source)}</td></tr>`).join('') : '<tr><td class="mute">No scans yet today.</td></tr>';
-    document.getElementById('upd').textContent = '· ' + new Date().toLocaleTimeString();
-  }catch(e){ document.getElementById('upd').textContent = '· offline'; }
+    document.getElementById('feed').innerHTML = data.length ? data.map(s => {
+      let who;
+      if (s.name) who = esc(s.name);
+      else if (s.uid) who = `Unknown card<small><span class="uid">${esc(s.uid)}</span> · <a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register</a></small>`;
+      else who = '<span class="mute">Unknown card</span>';
+      return `<li><span class="time">${esc(s.time.slice(0,5))}</span><span class="nm">${who}</span><span class="pill p-${esc(s.result)}">${LABEL[s.result] || esc(s.result)}</span></li>`;
+    }).join('') : '<li style="display:block" class="mute">No cards scanned yet today.</li>';
+    live.className = 'live'; live.lastElementChild.textContent = 'Live';
+  }catch(e){ live.className = 'live off'; live.lastElementChild.textContent = 'Offline'; }
 }
 refresh(); setInterval(refresh, 8000);
 </script>{% endblock %}""",
 
 "students.html": """{% extends 'base.html' %}{% block title %}Students{% endblock %}{% block body %}
 <h1>Students</h1>
-<div class="card"><h2>{{ 'Edit student' if edit else 'Register student' }}</h2>
-{% if unknown %}<p class="mute" style="margin:0 0 6px">Recently scanned unregistered cards (click to fill):</p>
-<div class="chips" style="margin-bottom:12px">{% for u in unknown %}
-<button type="button" class="chip" onclick="document.getElementById('uid').value='{{ u.uid }}';document.getElementById('name').focus()" title="last seen {{ u.last }}">{{ u.uid }}</button>{% endfor %}</div>{% endif %}
-<form class="row" method="post" action="{{ url_for('save_student') }}">
+<div class="panel" style="margin-bottom:22px">
+<div class="panel-h"><h2>{{ 'Edit ' ~ edit.name if edit else 'Register a card' }}</h2></div>
+<div class="panel-b">
+{% if unknown and not edit %}<p style="margin:0 0 8px;font-size:15px">Cards scanned but not registered yet. Pick one to fill in the UID:</p>
+<div class="chips" style="margin-bottom:18px">{% for u in unknown %}
+<button type="button" class="chip" onclick="document.getElementById('uid').value='{{ u.uid }}';document.getElementById('name').focus()" title="Last scanned {{ u.last[:16]|replace('T',' ') }}">{{ u.uid }}</button>{% endfor %}</div>{% endif %}
+<form method="post" action="{{ url_for('save_student') }}">
 <input type="hidden" name="id" value="{{ edit.id if edit else '' }}">
-<div class="f"><label>Card UID *</label><input id="uid" name="uid" class="mono" required value="{{ edit.uid if edit else prefill }}" placeholder="31C1BA75"></div>
-<div class="f"><label>Name *</label><input id="name" name="name" required value="{{ edit.name if edit else '' }}"></div>
-<div class="f"><label>Student ID</label><input name="student_code" value="{{ edit.student_code or '' if edit else '' }}"></div>
-<div class="f"><label>Class</label><input name="class_name" value="{{ edit.class_name or '' if edit else '' }}"></div>
-<div class="f"><label>Parent Telegram chat ID</label><input name="parent_chat_id" value="{{ edit.parent_chat_id or '' if edit else '' }}" placeholder="optional"></div>
-<div><button>{{ 'Save' if edit else 'Register' }}</button>{% if edit %} <a class="btn sec" href="{{ url_for('students') }}">Cancel</a>{% endif %}</div>
-</form></div>
-<div class="card"><h2>All students ({{ rows|length }})</h2><div class="tw"><table>
-<tr><th>UID</th><th>Name</th><th>ID</th><th>Class</th><th>Parent chat</th><th></th></tr>
-{% for s in rows %}<tr><td class="mono">{{ s.uid }}</td><td class="name">{{ s.name }}</td><td>{{ s.student_code or '' }}</td>
-<td>{{ s.class_name or '' }}</td><td class="mono">{{ s.parent_chat_id or '' }}</td>
-<td><a href="{{ url_for('students', edit=s.id) }}">Edit</a>
-<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" style="display:inline" onsubmit="return confirm('Delete {{ s.name|e }} and their attendance records?')">
-<button class="danger">Delete</button></form></td></tr>
-{% else %}<tr><td colspan="6" class="mute">No students yet.</td></tr>{% endfor %}
-</table></div></div>{% endblock %}""",
+<div class="fgrid">
+<div><label for="uid">Card UID</label><input id="uid" name="uid" class="mono" required value="{{ edit.uid if edit else prefill }}" placeholder="31C1BA75"></div>
+<div><label for="name">Full name</label><input id="name" name="name" required value="{{ edit.name if edit else '' }}" placeholder="សុខា Sokha"></div>
+<div><label for="student_code">Student ID</label><input id="student_code" name="student_code" value="{{ edit.student_code or '' if edit else '' }}"></div>
+<div><label for="class_name">Class</label><input id="class_name" name="class_name" value="{{ edit.class_name or '' if edit else '' }}" placeholder="12A"></div>
+<div><label for="parent_chat_id">Parent's Telegram chat ID</label><input id="parent_chat_id" name="parent_chat_id" value="{{ edit.parent_chat_id or '' if edit else '' }}" placeholder="Optional"></div>
+</div>
+<p class="hint" style="margin:10px 0 16px">Tip: write the name in Khmer and Latin letters. The reader's screen can only show the Latin part.</p>
+<div class="row"><button>{{ 'Save changes' if edit else 'Register card' }}</button>{% if edit %}<a class="btn ghost" href="{{ url_for('students') }}">Cancel</a>{% endif %}</div>
+</form></div></div>
+
+<div class="panel">
+<div class="panel-h"><h2>All students</h2><span class="mute num">{{ rows|length }} registered</span></div>
+{% if rows %}<div class="tw"><table>
+<thead><tr><th>Student</th><th>Class</th><th class="hide-sm">Card UID</th><th class="hide-sm">Parent chat</th><th></th></tr></thead>
+<tbody>{% for s in rows %}<tr>
+<td><div class="who"><span class="av Present" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
+<td>{{ s.class_name or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
+<td class="hide-sm">{{ 'Yes' if s.parent_chat_id else '—' }}</td>
+<td><div class="actions"><a href="{{ url_for('students', edit=s.id) }}">Edit</a>
+<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" onsubmit="return confirm('Delete {{ s.name|e }} and all of their attendance records?')"><button class="link-danger">Delete</button></form></div></td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty-state">No students yet. Tap a new card on the reader, then pick its UID above.</p>{% endif %}
+</div>{% endblock %}""",
 
 "history.html": """{% extends 'base.html' %}{% block title %}History{% endblock %}{% block body %}
-<h1>History</h1>
-<div class="card"><form class="row" method="get">
-<div class="f" style="flex:0 1 220px"><label>Date</label><input type="date" name="date" value="{{ day }}"></div>
-<button>Show</button>
-<a class="btn sec" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a></form></div>
-{% include 'report.html' %}{% endblock %}""",
+<form class="row" method="get" style="margin-bottom:22px">
+<div><label for="date">Show the day</label><input id="date" type="date" name="date" value="{{ day }}" onchange="this.form.submit()"></div>
+<button class="ghost">Show</button>
+{% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}
+</form>
+{% include 'hero.html' %}
+{% include 'classes.html' %}{% endblock %}""",
 
 "export.html": """{% extends 'base.html' %}{% block title %}Export{% endblock %}{% block body %}
-<h1>Export CSV</h1>
-<div class="card"><form class="row" method="get" action="{{ url_for('export_csv') }}">
-<div class="f" style="flex:0 1 200px"><label>From</label><input type="date" name="start" value="{{ start }}" required></div>
-<div class="f" style="flex:0 1 200px"><label>To</label><input type="date" name="end" value="{{ end }}" required></div>
+<h1>Export to Excel</h1>
+<div class="panel" style="max-width:640px"><div class="panel-b">
+<form class="row" method="get" action="{{ url_for('export_csv') }}">
+<div><label for="start">From</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
+<div><label for="end">To</label><input id="end" type="date" name="end" value="{{ end }}" required></div>
 <button>Download CSV</button></form>
-<p class="mute">UTF-8 with BOM — opens directly in Excel with Khmer names intact. Absent students are included for each day.</p></div>
-{% endblock %}""",
+<p class="mute" style="margin:16px 0 0">One row per student per day, including absences. The file opens directly in Excel with Khmer names shown correctly.</p>
+</div></div>{% endblock %}""",
+
+"settings.html": """{% extends 'base.html' %}{% block title %}Settings{% endblock %}{% block body %}
+<h1>Settings</h1>
+<div class="cols">
+<div class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>School and rules</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_general') }}">
+<div class="field"><label for="school_name">School name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="fgrid" style="margin-bottom:14px">
+<div><label for="late_after">Late after</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">24-hour time, e.g. 07:30</div></div>
+<div><label for="timezone">Time zone</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">e.g. Asia/Phnom_Penh</div></div>
+<div><label for="co">Earliest check-out</label><input id="co" type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"><div class="hint">Minutes after arriving</div></div>
+<div><label for="cd">Ignore repeat taps</label><input id="cd" type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"><div class="hint">Seconds</div></div>
+</div>
+<button>Save</button></form></div></div>
+
+<div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_telegram') }}">
+<div class="field"><label for="tok">Bot token</label><input id="tok" type="password" name="telegram_bot_token" autocomplete="off"
+ placeholder="{{ 'Saved, ends in ' ~ cfg.telegram_bot_token[-4:] ~ '. Leave empty to keep it.' if cfg.telegram_bot_token else 'From @BotFather, e.g. 123456789:AAH…' }}">
+{% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> Remove the saved token</label>{% endif %}</div>
+<div class="field"><label for="chat">Teacher or class group chat ID</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<div class="row"><button>Save</button></div></form>
+<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">Send test message</button></form>
+</div></div>
+</div>
+
+<div class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>Device key</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">Readers use this key to send scans. Copy it into <span class="mono">API_KEY</span> in the ESP32 sketch, or pass it to <span class="mono">bridge.py --key</span> for the Arduino UNO.</p>
+<form method="post" action="{{ url_for('save_device_key') }}">
+<div class="field"><input id="apikey" name="device_api_key" class="key" required minlength="8" value="{{ cfg.device_api_key }}" aria-label="Device key"></div>
+<div class="row">
+<button type="button" class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('apikey').value);this.textContent='Copied'">Copy</button>
+<button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">New key</button>
+<button onclick="return confirm('Readers using the old key stop working until you update them. Save the new key?')">Save</button></div></form></div></div>
+
+<div class="panel"><div class="panel-h"><h2>Admins</h2></div>
+<table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">(you)</span>{% endif %}</td><td class="mute">Since {{ a.created_at[:10] }}</td>
+<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" onsubmit="return confirm('Remove admin {{ a.username|e }}?')"><button class="link-danger">Remove</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<div class="panel-b" style="border-top:1px solid var(--line-2)">
+<form method="post" action="{{ url_for('add_admin') }}">
+<label>Add an admin</label>
+<div class="row"><div class="grow"><input name="username" placeholder="Username" required autocomplete="off" aria-label="New admin username"></div>
+<div class="grow"><input type="password" name="password" placeholder="Password, 8+ characters" required minlength="8" autocomplete="new-password" aria-label="New admin password"></div>
+<button>Add</button></div></form>
+<form method="post" action="{{ url_for('change_password') }}" style="margin-top:18px">
+<label>Change your password</label>
+<div class="row"><div class="grow"><input type="password" name="current" placeholder="Current password" required autocomplete="current-password" aria-label="Current password"></div>
+<div class="grow"><input type="password" name="new" placeholder="New password" required minlength="8" autocomplete="new-password" aria-label="New password"></div>
+<button>Change</button></div></form>
+</div></div>
+
+{% if not on_vercel %}<div class="panel"><div class="panel-h"><h2>Arduino UNO on this computer</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_serial') }}">
+<div class="fgrid" style="margin-bottom:14px">
+<div><label for="sp">Serial port</label><input id="sp" name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3"><div class="hint">Leave empty if no UNO is plugged in</div></div>
+<div><label for="sb">Baud</label><input id="sb" type="number" name="serial_baud" value="{{ cfg.serial_baud }}"></div>
+</div>
+<button>Save</button><p class="hint">Restart python app.py after changing this.</p></form></div></div>{% endif %}
+</div></div>{% endblock %}""",
 }
 
 
 # ---------------------------------------------------------------------------
 # Flask app
 # ---------------------------------------------------------------------------
-app = Flask(__name__)
-app.secret_key = SECRET_KEY
+class AttendanceApp(Flask):
+    """secret_key comes from the database (generated on first start), so
+    sessions work across all serverless instances with no env variable."""
+
+    @property
+    def secret_key(self):
+        ensure_db()
+        return _secret_key
+
+    @secret_key.setter
+    def secret_key(self, value):
+        pass
+
+
+app = AttendanceApp(__name__)
 app.jinja_loader = DictLoader(TEMPLATES)
+app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SECURE=ON_VERCEL)
+
 try:
-    init_db()
-except Exception as e:  # e.g. Neon unreachable at cold start; retried on next import
+    ensure_db()
+except Exception as e:  # e.g. database unreachable; retried on first request
     print(f"[db] init failed: {e}")
+
+# Anyone can VIEW today's attendance and history. Everything that changes data,
+# shows card UIDs / settings, or exports files needs an admin login.
+PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static",
+                    "today", "history", "api_scans"}
+
+
+@app.before_request
+def load_user():
+    g.admin = None
+    if request.endpoint in ("api_scan", "api_ping"):
+        return  # devices: no session / settings needed here
+    cfg = get_cfg()
+    with db() as conn:
+        has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None
+        if session.get("admin_id"):
+            g.admin = conn.execute("SELECT id, username FROM admins WHERE id = ?",
+                                   (session["admin_id"],)).fetchone()
+    if not has_admin and request.endpoint != "setup":
+        return redirect(url_for("setup"))
+    if g.admin is None and request.endpoint not in PUBLIC_ENDPOINTS:
+        session.pop("admin_id", None)
+        return redirect(url_for("login", next=request.path))
 
 
 @app.context_processor
@@ -585,24 +913,16 @@ def inject_globals():
     warn = ""
     if ON_VERCEL and not USE_PG:
         warn = ("DATABASE_URL is not set: data is stored in a temporary file and WILL BE LOST. "
-                "Connect a Neon database in Vercel → Storage.")
-    return {"school": SCHOOL_NAME, "db_warning": warn}
-
-
-def login_required(fn):
-    @wraps(fn)
-    def wrapper(*a, **kw):
-        if not session.get("admin"):
-            return redirect(url_for("login", next=request.path))
-        return fn(*a, **kw)
-    return wrapper
+                "Connect a Neon database in Vercel → Storage, then redeploy.")
+    cfg = g.get("cfg") or Settings(DEFAULTS)
+    return {"school": cfg.get("school_name"), "db_warning": warn, "cfg": cfg, "on_vercel": ON_VERCEL}
 
 
 def parse_day(s, default=None):
     try:
         return date.fromisoformat(s).isoformat()
     except (TypeError, ValueError):
-        return default or now().date().isoformat()
+        return default or get_cfg().now().date().isoformat()
 
 
 def day_report(day):
@@ -619,15 +939,64 @@ def day_report(day):
     return rows, counts
 
 
-# ----- auth -----
+def report_ctx(day):
+    """Template context for the hero + per-class tables (Today and History)."""
+    rows, counts = day_report(day)
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["class_name"] or "").strip() or "No class", []).append(r)
+    d = date.fromisoformat(day)
+    return {"day": day, "rows": rows, "counts": counts, "groups": sorted(groups.items()),
+            "day_label": f"{d:%A}, {d.day} {d:%B %Y}",
+            "past": day < get_cfg().now().date().isoformat()}
+
+
+def safe_next(nxt):
+    return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else url_for("today")
+
+
+# ----- first-run setup / auth -----
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+            return redirect(url_for("login"))
+    if request.method == "POST":
+        f = request.form
+        username = (f.get("username") or "").strip()
+        pw = f.get("password") or ""
+        if not username or len(pw) < 8:
+            flash("Username is required and the password must be at least 8 characters.", "error")
+        elif pw != f.get("password2"):
+            flash("Passwords do not match.", "error")
+        else:
+            with db() as conn:
+                conn.lock("admin-setup")
+                if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+                    return redirect(url_for("login"))  # someone finished setup first
+                conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
+                             (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
+                save_settings(conn, {"school_name": (f.get("school_name") or "").strip() or "My School"})
+                aid = conn.execute("SELECT id FROM admins WHERE username = ?", (username,)).fetchone()["id"]
+            session.clear()
+            session["admin_id"] = aid
+            flash("Admin account created. Next: add Telegram details and copy the device API key.", "ok")
+            return redirect(url_for("settings"))
+    return render_template("setup.html")
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        if hmac.compare_digest(request.form.get("password", ""), ADMIN_PASSWORD):
-            session["admin"] = True
-            nxt = request.args.get("next", "")
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("today"))
-        flash("Wrong password", "error")
+        username = (request.form.get("username") or "").strip()
+        with db() as conn:
+            a = conn.execute("SELECT id, password_hash FROM admins WHERE username = ?", (username,)).fetchone()
+        if a and check_password_hash(a["password_hash"], request.form.get("password") or ""):
+            session.clear()
+            session["admin_id"] = a["id"]
+            return redirect(safe_next(request.args.get("next")))
+        time.sleep(0.5)  # slow down guessing
+        flash("Wrong username or password.", "error")
     return render_template("login.html")
 
 
@@ -639,63 +1008,65 @@ def logout():
 
 # ----- dashboard -----
 @app.route("/")
-@login_required
 def today():
-    day = now().date().isoformat()
-    rows, counts = day_report(day)
+    cfg = get_cfg()
+    day = cfg.now().date().isoformat()
+    serial_text = ""
     if serial_status["enabled"]:
-        serial_text = f"{SERIAL_PORT} " + ("connected" if serial_status["connected"] else f"not connected ({serial_status['error'] or 'waiting'})")
-    else:
-        serial_text = "disabled"
-    return render_template("today.html", active="today", day=day, rows=rows, counts=counts,
-                           tg_ok=bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+        serial_text = f"{serial_status['port']} " + ("connected" if serial_status["connected"]
+                                                     else f"not connected ({serial_status['error'] or 'waiting'})")
+    return render_template("today.html", active="today", **report_ctx(day),
+                           tg_ok=bool(cfg.get("telegram_bot_token") and cfg.get("telegram_chat_id")),
                            serial_text=serial_text, last_reply=session.pop("last_reply", None))
 
 
 @app.route("/api/scans")
-@login_required
 def api_scans():
-    day = now().date().isoformat()
+    day = get_cfg().now().date().isoformat()
     with db() as conn:
         rows = conn.execute(
             "SELECT sc.uid, sc.ts, sc.result, sc.source, st.name FROM scans sc "
             "LEFT JOIN students st ON st.uid = sc.uid WHERE sc.ts LIKE ? "
-            "ORDER BY sc.id DESC LIMIT 30", (day + "%",)).fetchall()
-    return jsonify([{"uid": r["uid"], "time": r["ts"][11:19], "result": r["result"],
+            "ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day + "%",)).fetchall()
+    admin = g.admin is not None
+    return jsonify([{"uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
                      "source": r["source"], "name": r["name"], "registered": r["name"] is not None}
                     for r in rows])
 
 
 @app.route("/simulate", methods=["POST"])
-@login_required
 def simulate():
     session["last_reply"] = process_scan(request.form.get("uid", ""), source="web")
     return redirect(url_for("today"))
 
 
 @app.route("/test-telegram", methods=["POST"])
-@login_required
 def test_telegram():
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        flash("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env, then restart the server.", "error")
-        return redirect(url_for("today"))
+    cfg = get_cfg()
+    token, chat_id = cfg.get("telegram_bot_token"), cfg.get("telegram_chat_id")
+    back = request.referrer if request.referrer and "/settings" in request.referrer else url_for("today")
+    if not token or not chat_id:
+        flash("Add the Telegram bot token and chat ID in Settings first.", "error")
+        return redirect(url_for("settings"))
     try:
-        r = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", data={
-            "chat_id": TELEGRAM_CHAT_ID, "parse_mode": "HTML",
-            "text": f"🔔 <b>Test message</b> — {html.escape(SCHOOL_NAME)}\nAttendance bot is working! 🕒 {now():%Y-%m-%d %H:%M:%S}",
-        }, timeout=10)
+        r = telegram_post(token, chat_id,
+                          f"🔔 <b>Test message</b> — {html.escape(cfg['school_name'])}\n"
+                          f"Attendance bot is working! 🕒 {cfg.now():%Y-%m-%d %H:%M:%S}")
         if r.ok:
             flash("Test message sent ✔", "ok")
         else:
-            flash(f"Telegram error {r.status_code}: {r.json().get('description', r.text)[:200]}", "error")
+            try:
+                desc = r.json().get("description", r.text)
+            except ValueError:
+                desc = r.text
+            flash(f"Telegram error {r.status_code}: {desc[:200]}", "error")
     except Exception as e:
         flash(f"Could not reach Telegram: {e}", "error")
-    return redirect(url_for("today"))
+    return redirect(back)
 
 
 # ----- students -----
 @app.route("/students")
-@login_required
 def students():
     with db() as conn:
         rows = conn.execute("SELECT * FROM students ORDER BY class_name, name").fetchall()
@@ -703,14 +1074,13 @@ def students():
             "SELECT uid, MAX(ts) AS last FROM scans WHERE uid NOT IN (SELECT uid FROM students) "
             "GROUP BY uid ORDER BY last DESC LIMIT 12").fetchall()
         edit = None
-        if request.args.get("edit"):
-            edit = conn.execute("SELECT * FROM students WHERE id = ?", (request.args["edit"],)).fetchone()
+        if (request.args.get("edit") or "").isdigit():
+            edit = conn.execute("SELECT * FROM students WHERE id = ?", (int(request.args["edit"]),)).fetchone()
     return render_template("students.html", active="students", rows=rows, edit=edit,
                            unknown=unknown, prefill=normalize_uid(request.args.get("uid", "")))
 
 
 @app.route("/students/save", methods=["POST"])
-@login_required
 def save_student():
     f = request.form
     uid = normalize_uid(f.get("uid"))
@@ -722,14 +1092,14 @@ def save_student():
             (f.get("class_name") or "").strip(), (f.get("parent_chat_id") or "").strip())
     try:
         with db() as conn:
-            if f.get("id"):
+            if (f.get("id") or "").isdigit():
                 conn.execute("UPDATE students SET uid=?, student_code=?, name=?, class_name=?, "
-                             "parent_chat_id=? WHERE id=?", vals + (f["id"],))
+                             "parent_chat_id=? WHERE id=?", vals + (int(f["id"]),))
                 flash(f"Updated {name}.", "ok")
             else:
                 conn.execute("INSERT INTO students (uid, student_code, name, class_name, parent_chat_id, "
                              "created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                             vals + (now().isoformat(timespec="seconds"),))
+                             vals + (get_cfg().now().isoformat(timespec="seconds"),))
                 flash(f"Registered {name} ({uid}).", "ok")
     except IntegrityErrors:
         flash(f"Card {uid} is already registered to another student.", "error")
@@ -737,7 +1107,6 @@ def save_student():
 
 
 @app.route("/students/<int:sid>/delete", methods=["POST"])
-@login_required
 def delete_student(sid):
     with db() as conn:
         conn.execute("DELETE FROM students WHERE id = ?", (sid,))
@@ -747,23 +1116,19 @@ def delete_student(sid):
 
 # ----- history / export -----
 @app.route("/history")
-@login_required
 def history():
     day = parse_day(request.args.get("date"))
-    rows, counts = day_report(day)
-    return render_template("history.html", active="history", day=day, rows=rows, counts=counts)
+    return render_template("history.html", active="history", **report_ctx(day))
 
 
 @app.route("/export")
-@login_required
 def export():
-    today_ = now().date()
+    today_ = get_cfg().now().date()
     return render_template("export.html", active="export",
                            start=today_.replace(day=1).isoformat(), end=today_.isoformat())
 
 
 @app.route("/export.csv")
-@login_required
 def export_csv():
     end = date.fromisoformat(parse_day(request.args.get("end")))
     start = date.fromisoformat(parse_day(request.args.get("start"), end.isoformat()))
@@ -776,7 +1141,7 @@ def export_csv():
         studs = conn.execute("SELECT * FROM students ORDER BY class_name, name").fetchall()
         att = {(r["student_id"], r["day"]): r for r in conn.execute(
             "SELECT * FROM attendance WHERE day BETWEEN ? AND ?",
-            (start.isoformat(), end.isoformat()))}
+            (start.isoformat(), end.isoformat())).fetchall()}
 
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -787,21 +1152,148 @@ def export_csv():
         for s in studs:
             a = att.get((s["id"], ds))
             w.writerow([ds, s["student_code"] or "", s["name"], s["class_name"] or "", s["uid"],
-                        a["check_in"] if a else "", a["check_out"] or "" if a else "",
+                        a["check_in"] if a else "", (a["check_out"] or "") if a else "",
                         a["status"] if a else "Absent"])
         d += timedelta(days=1)
 
     data = buf.getvalue().encode("utf-8-sig")  # BOM so Excel detects UTF-8 (Khmer)
-    fname = f"attendance_{start}_{end}.csv"
     return Response(data, mimetype="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+                    headers={"Content-Disposition": f'attachment; filename="attendance_{start}_{end}.csv"'})
 
 
-# ----- device API (ESP32) -----
+# ----- settings -----
+@app.route("/settings")
+def settings():
+    with db() as conn:
+        admins = conn.execute("SELECT id, username, created_at FROM admins ORDER BY id").fetchall()
+    return render_template("settings.html", active="settings", admins=admins)
+
+
+@app.route("/settings/general", methods=["POST"])
+def save_general():
+    f = request.form
+    try:
+        ZoneInfo(f.get("timezone", "").strip())
+    except Exception:
+        flash("Unknown time zone. Use an IANA name like Asia/Phnom_Penh.", "error")
+        return redirect(url_for("settings"))
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", (f.get("late_after") or "").strip())
+    if not m:
+        flash("Late-after time must be HH:MM, e.g. 07:30.", "error")
+        return redirect(url_for("settings"))
+    try:
+        checkout = max(0, int(f.get("checkout_after_minutes") or 0))
+        cooldown = max(0, int(f.get("scan_cooldown_seconds") or 0))
+    except ValueError:
+        flash("Minutes and seconds must be whole numbers.", "error")
+        return redirect(url_for("settings"))
+    with db() as conn:
+        save_settings(conn, {
+            "school_name": (f.get("school_name") or "").strip() or "My School",
+            "timezone": f["timezone"].strip(),
+            "late_after": f"{int(m.group(1)):02d}:{m.group(2)}",
+            "checkout_after_minutes": checkout,
+            "scan_cooldown_seconds": cooldown,
+        })
+    flash("Settings saved.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/telegram", methods=["POST"])
+def save_telegram():
+    f = request.form
+    values = {"telegram_chat_id": (f.get("telegram_chat_id") or "").strip()}
+    token = (f.get("telegram_bot_token") or "").strip()
+    if f.get("clear_token"):
+        values["telegram_bot_token"] = ""
+    elif token:
+        values["telegram_bot_token"] = token
+    with db() as conn:
+        save_settings(conn, values)
+    flash("Telegram settings saved.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/device-key", methods=["POST"])
+def save_device_key():
+    key = (request.form.get("device_api_key") or "").strip()
+    if len(key) < 8 or not re.fullmatch(r"[A-Za-z0-9_\-]+", key):
+        flash("API key must be at least 8 characters: letters, digits, - or _.", "error")
+        return redirect(url_for("settings"))
+    with db() as conn:
+        save_settings(conn, {"device_api_key": key})
+    flash("Device API key saved. Update it on your ESP32 / bridge.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/serial", methods=["POST"])
+def save_serial():
+    try:
+        baud = int(request.form.get("serial_baud") or 9600)
+    except ValueError:
+        baud = 9600
+    with db() as conn:
+        save_settings(conn, {"serial_port": (request.form.get("serial_port") or "").strip(), "serial_baud": baud})
+    flash("Serial settings saved. Restart python app.py to apply.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/admins/add", methods=["POST"])
+def add_admin():
+    username = (request.form.get("username") or "").strip()
+    pw = request.form.get("password") or ""
+    if not username or len(pw) < 8:
+        flash("Username is required and the password must be at least 8 characters.", "error")
+        return redirect(url_for("settings"))
+    try:
+        with db() as conn:
+            conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
+                         (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
+        flash(f"Admin {username} added.", "ok")
+    except IntegrityErrors:
+        flash(f"Username {username} already exists.", "error")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/admins/<int:aid>/delete", methods=["POST"])
+def delete_admin(aid):
+    if aid == g.admin["id"]:
+        flash("You can't delete your own account.", "error")
+    else:
+        with db() as conn:
+            conn.execute("DELETE FROM admins WHERE id = ?", (aid,))
+        flash("Admin deleted.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/password", methods=["POST"])
+def change_password():
+    new = request.form.get("new") or ""
+    with db() as conn:
+        a = conn.execute("SELECT password_hash FROM admins WHERE id = ?", (g.admin["id"],)).fetchone()
+        if not check_password_hash(a["password_hash"], request.form.get("current") or ""):
+            flash("Current password is wrong.", "error")
+        elif len(new) < 8:
+            flash("New password must be at least 8 characters.", "error")
+        else:
+            conn.execute("UPDATE admins SET password_hash = ? WHERE id = ?",
+                         (generate_password_hash(new), g.admin["id"]))
+            flash("Password changed.", "ok")
+    return redirect(url_for("settings"))
+
+
+# ----- device API (ESP32 / bridge.py) -----
+def device_key_ok():
+    ensure_db()
+    with db() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'device_api_key'").fetchone()
+    expected = row["value"] if row else ""
+    return bool(expected) and hmac.compare_digest(request.headers.get("X-API-Key", ""), expected)
+
+
 @app.route("/api/scan", methods=["POST"])
 def api_scan():
-    key = request.headers.get("X-API-Key", "")
-    if not hmac.compare_digest(key, DEVICE_API_KEY):
+    if not device_key_ok():
         return Response("DENY|Bad API key|\n", status=401, mimetype="text/plain")
     uid = request.form.get("uid") or request.args.get("uid", "")
     device = lcd_text(request.form.get("device", "") or "esp32", 32) or "esp32"
@@ -811,20 +1303,27 @@ def api_scan():
 @app.route("/api/ping")
 def api_ping():
     """Health check. With a valid X-API-Key it also touches the DB (keeps Neon warm)."""
-    if hmac.compare_digest(request.headers.get("X-API-Key", ""), DEVICE_API_KEY):
-        with db() as conn:
-            conn.execute("SELECT 1").fetchone()
+    if request.headers.get("X-API-Key"):
+        device_key_ok()
     return Response("OK\n", mimetype="text/plain")
 
 
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    print(f"== {SCHOOL_NAME} attendance server ==")
-    print(f"   DB: {'Postgres (DATABASE_URL)' if USE_PG else DB_PATH}   TZ: {TIMEZONE}   late after {LATE_AFTER_HM}")
-    print(f"   Telegram: {'on' if TELEGRAM_BOT_TOKEN else 'off (no token)'}")
-    if SERIAL_PORT:
-        threading.Thread(target=serial_worker, daemon=True).start()
+    ensure_db()
+    with db() as conn:
+        cfg = load_settings(conn)
+        has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None
+    port = int(os.environ.get("PORT") or 5000)
+    print(f"== {cfg['school_name']} attendance server ==")
+    print(f"   DB: {'Postgres (DATABASE_URL)' if USE_PG else DB_PATH}   TZ: {cfg['timezone']}   late after {cfg.late_after}")
+    print(f"   Telegram: {'on' if cfg.get('telegram_bot_token') else 'off (set it in Settings)'}")
+    if cfg.get("serial_port"):
+        serial_status.update(enabled=True, port=cfg["serial_port"])
+        threading.Thread(target=serial_worker, args=(cfg["serial_port"], cfg.int("serial_baud")),
+                         daemon=True).start()
     else:
-        print("   Serial: disabled (set SERIAL_PORT in .env for the Arduino UNO)")
-    print(f"   Dashboard: http://localhost:{PORT}  (ESP32: http://<this-PC-IP>:{PORT}/api/scan)")
-    app.run(host="0.0.0.0", port=PORT, debug=False, threaded=True)
+        print("   Serial: off (set the UNO serial port in Settings, then restart)")
+    print(f"   Dashboard: http://localhost:{port}" + ("" if has_admin else "  -> first visit creates the admin account"))
+    print(f"   Devices:   http://<this-PC-IP>:{port}/api/scan")
+    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)

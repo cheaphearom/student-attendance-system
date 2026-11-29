@@ -6,46 +6,31 @@ UNO is plugged into. It reads "UID:XXXXXXXX" lines from the UNO, POSTs them to
 <SERVER_URL>/api/scan (same API the ESP32 uses) and writes the reply line back.
 
     pip install pyserial requests
-    python bridge.py                       # uses SERIAL_PORT, SERVER_URL, DEVICE_API_KEY from .env
     python bridge.py --port COM3 --url https://your-app.vercel.app --key YOUR_KEY
 
-Not needed when you run app.py locally with SERIAL_PORT set: the local server
+YOUR_KEY is the "Device API key" shown on the dashboard's Settings page.
+
+Not needed when you run app.py locally with the UNO serial port set in Settings: the local server
 reads the serial port itself.
 """
 import argparse
-import os
 import threading
 import time
 
 import requests
 import serial  # pyserial
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-# reuse the tiny .env loader idea without importing the Flask app
-envfile = os.path.join(BASE_DIR, ".env")
-if os.path.exists(envfile):
-    for raw in open(envfile, encoding="utf-8"):
-        line = raw.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
-
 ap = argparse.ArgumentParser(description="UNO serial <-> attendance server bridge")
-ap.add_argument("--port", default=os.environ.get("SERIAL_PORT", ""), help="e.g. COM3 or /dev/ttyUSB0")
-ap.add_argument("--baud", type=int, default=int(os.environ.get("SERIAL_BAUD", "9600") or 9600))
-ap.add_argument("--url", default=os.environ.get("SERVER_URL", "http://localhost:5000"),
-                help="server base URL, e.g. https://your-app.vercel.app")
-ap.add_argument("--key", default=os.environ.get("DEVICE_API_KEY", ""))
+ap.add_argument("--port", required=True, help="e.g. COM3 or /dev/ttyUSB0")
+ap.add_argument("--baud", type=int, default=9600)
+ap.add_argument("--url", required=True, help="server base URL, e.g. https://your-app.vercel.app")
+ap.add_argument("--key", required=True, help="Device API key from the dashboard's Settings page")
 ap.add_argument("--device", default="uno-bridge")
 ap.add_argument("--timeout", type=float, default=3.5,
                 help="seconds to wait for the server (UNO gives up after 4 s)")
 ap.add_argument("--keepalive", type=int, default=240,
                 help="ping the server every N seconds to avoid cold starts (0 = off)")
 args = ap.parse_args()
-
-if not args.port:
-    raise SystemExit("Set --port (or SERIAL_PORT in .env), e.g. COM3")
 
 SCAN_URL = args.url.rstrip("/") + "/api/scan"
 PING_URL = args.url.rstrip("/") + "/api/ping"

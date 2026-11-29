@@ -32,7 +32,7 @@ const char *WIFI_PASSWORD = "YourPassword";
 // Vercel:  "https://your-app.vercel.app/api/scan"
 // Local:   "http://192.168.1.50:5000/api/scan"
 const char *SERVER_URL    = "https://your-app.vercel.app/api/scan";
-const char *API_KEY       = "change-me-123";     // = DEVICE_API_KEY on the server
+const char *API_KEY       = "paste-from-settings"; // dashboard -> Settings -> Device API key
 const char *DEVICE_NAME   = "esp32-gate1";       // letters, digits, - and _ only
 
 // ===================== PIN MAP (change here) =====================

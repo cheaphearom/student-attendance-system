@@ -403,6 +403,13 @@ KM = {
     "DATABASE_URL is not set: data is stored in a temporary file and WILL BE LOST. Connect a Neon database in Vercel → Storage, then redeploy.":
         "មិនទាន់កំណត់ DATABASE_URL៖ ទិន្នន័យត្រូវបានរក្សាទុកក្នុងឯកសារបណ្តោះអាសន្ន ហើយនឹងបាត់បង់។ សូមភ្ជាប់ Neon នៅ Vercel → Storage រួច Redeploy។",
 }
+KM.update({
+    "Overview": "ទិដ្ឋភាពទូទៅ", "Manage": "គ្រប់គ្រង", "System": "ប្រព័ន្ធ",
+    "Hello, {name}": "សួស្តី {name}", "vs yesterday": "ធៀបនឹងម្សិលមិញ", "vs previous day": "ធៀបនឹងថ្ងៃមុន",
+    "same as yesterday": "ដូចម្សិលមិញ", "same as previous day": "ដូចថ្ងៃមុន",
+    "Attendance, last 30 days": "វត្តមាន ៣០ ថ្ងៃចុងក្រោយ", "students": "នាក់",
+    "Arrived students": "និស្សិតបានមកដល់",
+})
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
 
@@ -662,6 +669,10 @@ TEMPLATES = {
 <style>
 :root{
   --primary:#3B82F6; --primary-600:#2563EB; --primary-700:#1D4ED8; --primary-50:#EFF6FF; --primary-100:#DBEAFE;
+  --grad:linear-gradient(135deg,#3B82F6 0%,#2563EB 60%,#1D4ED8 100%);
+  --grad-hover:linear-gradient(135deg,#2F74EC 0%,#1D4ED8 60%,#1E40AF 100%);
+  --grad-glow:0 4px 14px rgba(59,130,246,.35);
+  --side:#0F1A35; --side-2:#16244A; --side-ink:#C7D0E2; --side-mute:#6F7FA3;
   --paper:#F8FAFC; --surface:#FFFFFF; --line:#E2E8F0; --line-2:#F1F5F9;
   --ink:#0F172A; --ink-2:#334155; --mute:#64748B; --faint:#94A3B8;
   --ok:#15803D; --ok-bg:#DCFCE7; --ok-bar:#22C55E;
@@ -681,27 +692,22 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
 .num,td.t,.time{font-variant-numeric:tabular-nums}
 
-/* sidebar */
-.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh;background:linear-gradient(to right,var(--surface) 248px,var(--paper) 248px)}
-.side{background:var(--surface);box-shadow:1px 0 0 var(--line);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:20px 14px}
-.brand{display:flex;align-items:center;gap:11px;font-weight:600;font-size:15px;line-height:1.3;color:var(--ink);text-decoration:none;padding:2px 8px 22px}
+/* sidebar: dark navy in both themes */
+.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh;background:linear-gradient(to right,var(--side) 248px,var(--paper) 248px)}
+.side{background:var(--side);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:18px 14px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:16px;line-height:1.25;color:#fff;text-decoration:none;padding:2px 8px 16px;margin:0 -14px 6px;padding-left:22px;border-bottom:1px solid rgba(255,255,255,.07)}
 .brand:hover{text-decoration:none}
-.mark{width:34px;height:34px;border-radius:9px;background:var(--primary);display:grid;place-items:center;flex:none}
-.mark svg{width:19px;height:19px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.brand small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
-.nav-label{font-size:12px;color:var(--faint);padding:0 12px 6px;font-weight:500}
+.mark{width:36px;height:36px;border-radius:9px;background:var(--grad);box-shadow:var(--grad-glow);display:grid;place-items:center;flex:none}
+.mark svg{width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.brand small{display:block;font-size:12px;font-weight:500;color:var(--side-mute);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav{display:flex;flex-direction:column;gap:2px}
-.nav a{display:flex;align-items:center;gap:11px;color:var(--ink-2);text-decoration:none;padding:9px 12px;border-radius:8px;font-size:14.5px;font-weight:500;white-space:nowrap}
-.nav a svg{width:18px;height:18px;flex:none;stroke:var(--faint);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.nav a:hover{background:var(--line-2);color:var(--ink)}
-.nav a.on{background:var(--primary-50);color:var(--primary-700)}
-.nav a.on svg{stroke:var(--primary)}
-.side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
-.side-foot .who-am-i{display:flex;align-items:center;gap:10px;padding:4px 12px 10px;font-size:13.5px;color:var(--ink-2)}
-.side-foot .who-am-i b{width:30px;height:30px;border-radius:50%;background:var(--primary-100);color:var(--primary-700);display:grid;place-items:center;font-size:13px;flex:none;text-transform:uppercase}
-.side-foot a.cta{background:var(--primary);color:#fff;justify-content:center}
-.side-foot a.cta svg{stroke:#fff}
-.side-foot a.cta:hover{background:var(--primary-600)}
+.nav-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--side-mute);padding:16px 12px 6px}
+.nav a{position:relative;display:flex;align-items:center;gap:12px;color:var(--side-ink);text-decoration:none;padding:9px 12px;border-radius:8px;font-size:14.5px;font-weight:500;white-space:nowrap}
+.nav a svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.nav a:hover{background:rgba(255,255,255,.05);color:#fff;text-decoration:none}
+.nav a.on{background:var(--side-2);color:#fff;font-weight:700}
+.nav a.on svg{stroke:#60A5FA;opacity:1}
+.nav a.on::before{content:"";position:absolute;left:-14px;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
 
 main{max-width:1240px;width:100%;padding:28px 36px 60px}
 h1{font-size:24px;line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em}
@@ -781,8 +787,8 @@ input[type=checkbox]{width:auto;accent-color:var(--primary);box-shadow:none}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;align-items:start}
 .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
 .row>.grow{flex:1 1 180px}
-.btn,button{font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:8px;border:1px solid var(--primary);background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;line-height:1.3;box-shadow:0 1px 2px rgba(15,23,42,.08)}
-.btn:hover,button:hover{background:var(--primary-600);border-color:var(--primary-600);text-decoration:none}
+.btn,button{font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:8px;border:1px solid transparent;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;line-height:1.3;box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.btn:hover,button:hover{background:var(--grad-hover);text-decoration:none}
 .btn.ghost,button.ghost{background:var(--surface);color:var(--ink-2);border-color:var(--input-line)}
 .btn.ghost:hover,button.ghost:hover{background:var(--paper);border-color:var(--faint);color:var(--ink)}
 button.link-danger{background:none;border:0;box-shadow:none;color:var(--bad);padding:0;font-weight:500;font-size:14px}
@@ -808,7 +814,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 
 /* top header */
 .main-col{min-width:0;display:flex;flex-direction:column}
-.topbar{position:sticky;top:0;z-index:20;height:60px;display:flex;align-items:center;gap:14px;padding:0 36px;background:var(--topbar);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
+.topbar{position:sticky;top:0;z-index:20;height:64px;display:flex;align-items:center;gap:14px;padding:0 36px;background:var(--topbar);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
 .crumbs{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);min-width:0;margin-right:auto}
 .crumbs b{color:var(--ink);font-weight:600;white-space:nowrap}
 .crumbs span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -820,10 +826,16 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .icon-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
 .menu-btn{display:none}
 .user-menu{position:relative}
-.user-btn{display:flex;align-items:center;gap:9px;background:none;border:1px solid transparent;box-shadow:none;color:var(--ink-2);padding:4px 8px 4px 4px;font-weight:500}
+.user-btn{display:flex;align-items:center;gap:10px;background:none;border:1px solid transparent;box-shadow:none;color:var(--ink-2);padding:4px 4px 4px 10px;font-weight:500;text-align:right}
 .user-btn:hover{background:var(--line-2);border-color:transparent}
-.user-btn b{width:32px;height:32px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:13px;text-transform:uppercase}
-.user-btn svg{width:15px;height:15px;stroke:var(--mute);fill:none;stroke-width:2}
+.user-btn b{width:36px;height:36px;border-radius:50%;background:var(--side);color:#fff;display:grid;place-items:center;font-size:14px;text-transform:uppercase;box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--line)}
+.user-btn .who{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}
+.user-btn .who strong{color:var(--ink);font-size:14px}
+.user-btn .who small{color:var(--mute);font-size:12px}
+.hdr-cta{padding:8px 14px}
+.hdr-cta svg{width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round}
+.icon-btn.plain{border-color:transparent;background:transparent}
+.icon-btn.plain:hover{background:var(--line-2)}
 .menu-pop{position:absolute;right:0;top:calc(100% + 6px);min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.12);padding:6px;display:none}
 .menu-pop.open{display:block}
 .menu-pop .mp-head{padding:8px 10px 10px;border-bottom:1px solid var(--line-2);margin-bottom:4px;font-size:13px;color:var(--mute)}
@@ -914,30 +926,68 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;background:var(--surface)}
 .seg a{padding:5px 10px;border-radius:7px;font-size:13px;font-weight:600;color:var(--mute);text-decoration:none;line-height:1.3}
 .seg a:hover{color:var(--ink);text-decoration:none}
-.seg a.on{background:var(--primary);color:#fff}
+.seg a.on{background:var(--grad);color:#fff}
 .auth{position:relative}
 .auth-tools{position:absolute;top:16px;right:16px;display:flex;gap:8px;align-items:center}
 @media (max-width:560px){.seg a{padding:5px 8px}}
+
+/* KPI cards */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:0 0 22px}
+.kpi{padding:18px 20px}
+.kpi-h{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;color:var(--ink-2)}
+.kpi-ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none}
+.kpi-ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ic-blue{background:var(--primary-50);color:var(--primary-600)}
+.ic-green{background:var(--ok-bg);color:var(--ok)}
+.ic-amber{background:var(--late-bg);color:var(--late)}
+.ic-red{background:var(--bad-bg);color:var(--bad)}
+.kpi-v{margin:14px 0 4px;font-size:30px;font-weight:800;line-height:1.1;letter-spacing:-.02em;color:var(--ink)}
+.kpi-v span{font-size:15px;font-weight:500;color:var(--mute);letter-spacing:0}
+.kpi-d{margin:0;font-size:12.5px;font-weight:600;color:var(--mute)}
+.kpi-d.good{color:var(--ok)} .kpi-d.bad{color:var(--bad)}
+
+/* 30-day chart */
+.legend-s{display:flex;gap:14px;font-size:13px;color:var(--mute)}
+.legend-s span{display:inline-flex;align-items:center;gap:6px}
+.legend-s i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.lg-ok,.b-ok{background:var(--primary)} .lg-late,.b-late{background:var(--late-bar)}
+.chart{display:grid;grid-template-columns:34px 1fr;grid-template-rows:200px auto;gap:6px 8px;padding:18px 20px 16px}
+.chart .y{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font-size:11.5px;color:var(--mute);margin:-7px 0}
+.plot{position:relative;border-bottom:1px solid var(--line)}
+.plot .grid{position:absolute;left:0;right:0;height:0;border-top:1px dashed var(--line-2)}
+.bars{position:absolute;inset:0;display:flex;align-items:flex-end;gap:4px}
+.bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.bar span{display:block;width:100%}
+.bar .b-ok{border-radius:0 0 3px 3px}
+.bar span:first-child{border-radius:3px 3px 0 0}
+.bar.cur .b-ok{background:var(--primary-600)}
+.bar:hover{filter:brightness(1.1)}
+.chart .x{grid-column:2;display:flex;gap:4px;font-size:11px;color:var(--mute)}
+.chart .x span{flex:1;text-align:center;white-space:nowrap;min-width:0;overflow:visible}
+.chart .x span:last-child{text-align:right;direction:rtl}
+.feed.short{max-height:262px}
+:root[data-theme=dark]{--side:#0A1228;--side-2:#15213F}
+
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.hdr-cta span{display:none}.user-btn .who{display:none}}
+@media (max-width:560px){.topbar{gap:8px}.topbar .crumbs{visibility:hidden;min-width:0}.icon-btn.plain{display:none}.user-btn b{width:32px;height:32px}.kpis{gap:12px}.kpi{padding:14px}.kpi-v{font-size:24px}.chart{grid-template-rows:150px auto;padding:14px}}
 </style></head><body>
 {% if active %}
 <div class="shell" id="shell">
 <aside class="side" id="side">
-<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>{{ _('Attendance') }}</small></span></a>
-<div class="nav-label">{{ _('Menu') }}</div>
+<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ _('Attendance') }}<small>{{ school }}</small></span></a>
 <nav class="nav" aria-label="{{ _('Menu') }}">
-<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg> {{ _('Today') }}</a>
-<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg> {{ _('History') }}</a>
+<div class="nav-label">{{ _('Overview') }}</div>
+<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg> {{ _('Today') }}</a>
+<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg> {{ _('History') }}</a>
 {% if g.get('admin') %}
+<div class="nav-label">{{ _('Manage') }}</div>
 <a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg> {{ _('Students') }}</a>
 <a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg> {{ _('Export') }}</a>
+<div class="nav-label">{{ _('System') }}</div>
 <a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg> {{ _('Settings') }}</a>
 {% endif %}
 </nav>
-<div class="side-foot nav">
-{% if g.get('admin') %}<div class="who-am-i"><b>{{ g.admin.username[:1] }}</b><span>{{ g.admin.username }}</span></div>
-<a href="{{ url_for('logout') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> {{ _('Log out') }}</a>
-{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> {{ _('Admin login') }}</a>{% endif %}
-</div>
 </aside>
 <div class="backdrop" onclick="toggleNav(false)"></div>
 <div class="main-col">
@@ -947,13 +997,15 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 <div class="clock" title="{{ _('University time') }} ({{ cfg.timezone }})"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="clock"></span></div>
 <div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
 <button type="button" class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="{{ _('Dark mode') }}" title="{{ _('Dark mode') }} / {{ _('Light mode') }}"><svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+{% if g.get('admin') %}<a class="btn hdr-cta" href="{{ url_for('students', add=1) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg><span>{{ _('Add student') }}</span></a>{% endif %}
 {% if g.get('admin') %}<div class="user-menu">
-<button type="button" class="user-btn" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(this)"><b>{{ g.admin.username[:1] }}</b><span>{{ g.admin.username }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+<button type="button" class="user-btn" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(this)"><span class="who"><strong>{{ g.admin.username }}</strong><small>{{ _('Administrator') }}</small></span><b>{{ g.admin.username[:1] }}</b></button>
 <div class="menu-pop" id="user-pop">
 <div class="mp-head"><b>{{ g.admin.username }}</b>{{ _('Administrator') }}</div>
 <a href="{{ url_for('settings') }}#admins">{{ _('Change password') }}</a>
 <a href="{{ url_for('logout') }}" class="danger">{{ _('Log out') }}</a>
 </div></div>
+<a class="icon-btn plain" href="{{ url_for('logout') }}" title="{{ _('Log out') }}" aria-label="{{ _('Log out') }}"><svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 17l5-5-5-5M19 12H9"/></svg></a>
 {% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">{{ _('Admin login') }}</a>{% endif %}
 </header>
 <main>
@@ -1022,25 +1074,48 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 <p style="margin:18px 0 0;text-align:center"><a href="{{ url_for('today') }}">{{ _("View today's attendance without logging in") }}</a></p>{% endblock %}""",
 
 "hero.html": """<div class="page-h">
-<div><h1>{{ _('Today') if active == 'today' else _('Attendance report') }}</h1><p>{{ day_label }}</p></div>
+<div><h1>{% if active == 'today' and g.admin %}{{ _('Hello, {name}', name=g.admin.username) }}{% elif active == 'today' %}{{ _('Today') }}{% else %}{{ _('Attendance report') }}{% endif %}</h1><p>{{ day_label }} · {{ school }}</p></div>
 {% if active == 'history' %}<form class="row" method="get">
 <input aria-label="{{ _('Date') }}" type="date" name="date" value="{{ day }}" onchange="this.form.submit()" style="width:auto">
 {% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">{{ _('Download CSV') }}</a>{% endif %}
 </form>{% endif %}
 </div>
 {% if counts.total %}
-<section class="panel summary">
-<div><p class="sum-label">{{ _('Arrived') if past else _('Arrived so far') }}</p>
-<p class="sum-big num">{{ counts.present + counts.late }}<span>{{ _('of {n} students', n=counts.total) }}</span></p>
-<div class="meter" role="img" aria-label="{{ _('On time') }} {{ counts.present }}, {{ _('Late') }} {{ counts.late }}, {{ _('Absent') }} {{ counts.absent }}">
-<span class="s-ok" style="width:{{ 100 * counts.present / counts.total }}%"></span><span class="s-late" style="width:{{ 100 * counts.late / counts.total }}%"></span><span class="s-bad" style="width:{{ 100 * counts.absent / counts.total }}%"></span></div></div>
-<div><p class="sum-label"><i style="background:var(--ok-bar)"></i>{{ _('On time') }}</p><p class="sum-big num">{{ counts.present }}</p><p class="sum-pct num">{{ (100 * counts.present / counts.total)|round|int }}%</p></div>
-<div><p class="sum-label"><i style="background:var(--late-bar)"></i>{{ _('Late') }}</p><p class="sum-big num">{{ counts.late }}</p><p class="sum-pct num">{{ (100 * counts.late / counts.total)|round|int }}%</p></div>
-<div><p class="sum-label"><i style="background:var(--bad-bar)"></i>{{ _('Absent') }}</p><p class="sum-big num">{{ counts.absent }}</p><p class="sum-pct num">{{ (100 * counts.absent / counts.total)|round|int }}%</p></div>
+{% macro delta(now, before, up_is_good=True) -%}
+{%- set d = now - before -%}
+{%- if d == 0 %}<p class="kpi-d flat">= {{ same }}</p>
+{%- else %}<p class="kpi-d {{ 'good' if (d > 0) == up_is_good else 'bad' }}">{{ '↑' if d > 0 else '↓' }} {{ d|abs }} {{ vs }}</p>{% endif -%}
+{%- endmacro %}
+<section class="kpis">
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/></svg></span>{{ _('Arrived') if past else _('Arrived so far') }}</div>
+<p class="kpi-v num">{{ counts.present + counts.late }}<span> / {{ counts.total }}</span></p>
+{{ delta(counts.present + counts.late, prev.arrived) }}</div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div>
+<p class="kpi-v num">{{ counts.present }}<span> {{ (100 * counts.present / counts.total)|round|int }}%</span></p>
+{{ delta(counts.present, prev.present) }}</div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
+<p class="kpi-v num">{{ counts.late }}<span> {{ (100 * counts.late / counts.total)|round|int }}%</span></p>
+{{ delta(counts.late, prev.late, False) }}</div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
+<p class="kpi-v num">{{ counts.absent }}<span> {{ (100 * counts.absent / counts.total)|round|int }}%</span></p>
+{{ delta(counts.absent, prev.absent, False) }}</div>
 </section>
 {% else %}<div class="panel empty-state"><p style="margin:0 0 12px;font-size:16px;color:var(--ink)">{{ _('No students registered yet') }}</p>
 {% if g.admin %}<a class="btn" href="{{ url_for('students') }}">{{ _('Register students') }}</a>{% else %}<p class="mute" style="margin:0">{{ _("An admin needs to register the students' cards first.") }}</p>{% endif %}</div>
 {% endif %}""",
+
+"trend.html": """{% if counts.total %}<div class="panel">
+<div class="panel-h"><h2>{{ _('Attendance, last 30 days') }}</h2>
+<div class="legend-s"><span><i class="lg-ok"></i>{{ _('On time') }}</span><span><i class="lg-late"></i>{{ _('Late') }}</span></div></div>
+<div class="chart" role="img" aria-label="{{ _('Attendance, last 30 days') }}">
+<div class="y">{% for f in [1, 0.75, 0.5, 0.25, 0] %}<span>{{ (trend_max * f)|round|int }}</span>{% endfor %}</div>
+<div class="plot">
+{% for f in [0, 25, 50, 75, 100] %}<i class="grid" style="bottom:{{ f }}%"></i>{% endfor %}
+<div class="bars">{% for t in trend %}<div class="bar{{ ' cur' if t.day == day }}" title="{{ t.day }} · {{ _('On time') }} {{ t.present }} · {{ _('Late') }} {{ t.late }}">
+<span class="b-late" style="height:{{ 100 * t.late / trend_max }}%"></span><span class="b-ok" style="height:{{ 100 * t.present / trend_max }}%"></span></div>{% endfor %}</div>
+</div>
+<div class="x">{% for t in trend %}<span>{{ t.label if loop.index0 % 5 == 4 or loop.last else '' }}</span>{% endfor %}</div>
+</div></div>{% endif %}""",
 
 "classes.html": """{% if groups %}<div class="panel">
 {% for g_name, g_rows in groups %}<section class="cls">
@@ -1058,13 +1133,15 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 
 "today.html": """{% extends 'base.html' %}{% block title %}{{ _('Today') }}{% endblock %}{% block body %}
 {% include 'hero.html' %}
+<div class="layout" style="margin-bottom:22px">
+<div>{% include 'trend.html' %}</div>
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Recent scans') }}</h2><span class="live" id="live"><i></i><span>{{ _('Live') }}</span></span></div>
+<ul class="feed short" id="feed"><li><span></span><span class="mute">{{ _('Loading…') }}</span><span></span></li></ul>
+</div></div>
 <div class="layout">
 <div>{% include 'classes.html' %}</div>
 <aside class="stack-gap">
-<div class="panel">
-<div class="panel-h"><h2>{{ _('Recent scans') }}</h2><span class="live" id="live"><i></i><span>{{ _('Live') }}</span></span></div>
-<ul class="feed" id="feed"><li><span></span><span class="mute">{{ _('Loading…') }}</span><span></span></li></ul>
-</div>
 {% if g.admin %}
 <div class="panel"><div class="panel-h"><h2>{{ _('Try a card') }}</h2></div><div class="panel-b">
 <form class="row" method="post" action="{{ url_for('simulate') }}">
@@ -1174,11 +1251,13 @@ function filterRows(){
   document.getElementById('no-match').hidden = shown > 0;
 }
 {% if edit %}openStudent({{ {"id": edit.id, "uid": edit.uid, "name": edit.name, "student_code": edit.student_code or "", "major": edit.major or "", "year": edit.year or "", "chat_id": edit.chat_id or ""}|tojson }});
-{% elif prefill %}openStudent({uid: {{ prefill|tojson }}});{% endif %}
+{% elif prefill %}openStudent({uid: {{ prefill|tojson }}});
+{% elif request.args.get('add') %}openStudent();{% endif %}
 </script>{% endblock %}""",
 
 "history.html": """{% extends 'base.html' %}{% block title %}{{ _('History') }}{% endblock %}{% block body %}
 {% include 'hero.html' %}
+<div style="margin-bottom:22px">{% include 'trend.html' %}</div>
 {% include 'classes.html' %}{% endblock %}""",
 
 "export.html": """{% extends 'base.html' %}{% block title %}{{ _('Export') }}{% endblock %}{% block body %}
@@ -1351,8 +1430,30 @@ def report_ctx(day):
         label = ", ".join(x for x in (major, yr) if x) or _("No major set")
         groups.setdefault(key, (label, []))[1].append(r)
     d = date.fromisoformat(day)
+    prev = (d - timedelta(days=1)).isoformat()
+    first = (d - timedelta(days=29)).isoformat()
+    with db() as conn:
+        per_day = {r["day"]: r for r in conn.execute(
+            "SELECT day, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present, "
+            "SUM(CASE WHEN status = 'Late' THEN 1 ELSE 0 END) AS late "
+            "FROM attendance WHERE day BETWEEN ? AND ? GROUP BY day", (first, day)).fetchall()}
+    total = counts["total"]
+    pr = per_day.get(prev)
+    p_present, p_late = (int(pr["present"] or 0), int(pr["late"] or 0)) if pr else (0, 0)
+    prev_counts = {"arrived": p_present + p_late, "present": p_present, "late": p_late,
+                   "absent": max(total - p_present - p_late, 0)}
+    trend = []
+    for i in range(30):
+        di = d - timedelta(days=29 - i)
+        r = per_day.get(di.isoformat())
+        trend.append({"day": di.isoformat(), "label": f"{di.day}/{di.month}",
+                      "present": int(r["present"] or 0) if r else 0, "late": int(r["late"] or 0) if r else 0})
+    is_today = day == get_cfg().now().date().isoformat()
     return {"day": day, "rows": rows, "counts": counts, "groups": [groups[k] for k in sorted(groups)],
-            "day_label": long_date(d),
+            "day_label": long_date(d), "prev": prev_counts, "trend": trend,
+            "trend_max": max([total] + [t["present"] + t["late"] for t in trend] + [1]),
+            "vs": _("vs yesterday") if is_today else _("vs previous day"),
+            "same": _("same as yesterday") if is_today else _("same as previous day"),
             "past": day < get_cfg().now().date().isoformat()}
 
 

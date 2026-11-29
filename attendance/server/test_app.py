@@ -31,7 +31,7 @@ class AttendanceTest(unittest.TestCase):
         # before setup, everything redirects to /setup
         r = c.get("/")
         assert r.status_code == 302 and "/setup" in r.headers["Location"], r.headers.get("Location")
-        r = c.post("/setup", data={"school_name": "Test School", "username": "admin",
+        r = c.post("/setup", data={"school_name": "Test University", "username": "admin",
                                    "password": "secret123", "password2": "secret123"})
         assert r.status_code == 302 and "/settings" in r.headers["Location"]
         # setup page is closed once an admin exists
@@ -59,7 +59,8 @@ class AttendanceTest(unittest.TestCase):
         self.assertIn(UID.encode(), r.data)  # unknown UID offered as chip
 
         self.c.post("/students/save", data={"uid": "31 c1 ba 75", "name": "សុខា Sokha",
-                                             "student_code": "S001", "class_name": "12A"})
+                                             "student_code": "S001", "major": "Computer Science",
+                                             "year": "2", "chat_id": "555"})
 
         reply = self.scan().data.decode().strip()
         self.assertTrue(reply.startswith("IN|Hi Sokha|IN "), reply)
@@ -84,6 +85,8 @@ class AttendanceTest(unittest.TestCase):
         text = r.data.decode("utf-8-sig")
         self.assertIn("សុខា Sokha", text)
         self.assertIn("S001", text)
+        self.assertIn("Computer Science,2,31C1BA75", text)  # Major, Year, UID columns
+        self.assertIn(b"Computer Science, Year 2", self.c.get("/").data)  # grouped by major + year
         self.assertIn(day, text)
 
     def test_checkout_and_concurrency(self):
@@ -151,6 +154,44 @@ class AttendanceTest(unittest.TestCase):
             tid = conn.execute("SELECT id FROM admins WHERE username = 'teacher'").fetchone()["id"]
         self.c.post(f"/settings/admins/{tid}/delete")
         self.assertEqual(c3.get("/settings").status_code, 302)
+
+    def test_telegram_recipients(self):
+        sent = []
+        orig = appmod._telegram_send_one
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout: sent.append((chat_id, text))
+        try:
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100staff")
+            st = {"name": "សុខា Sokha", "student_code": "S001", "major": "Computer Science", "year": 2}
+            with appmod.db() as conn:
+                cfg = appmod.load_settings(conn)
+            appmod.telegram_notify(cfg, appmod.msg_check_in(cfg, st, "2026-11-30", "07:10:00", False), "777")
+            import time; time.sleep(0.2)
+            self.assertEqual(sorted(c for c, _ in sent), ["-100staff", "777"])  # lecturer group + student
+            self.assertIn("🎓 Computer Science, Year 2", sent[0][1])
+        finally:
+            appmod._telegram_send_one = orig
+            set_settings(telegram_bot_token="", telegram_chat_id="")
+
+    def test_migrates_old_school_columns(self):
+        import sqlite3
+        path = os.path.join(tempfile.mkdtemp(), "old.db")
+        old = sqlite3.connect(path)
+        old.execute("CREATE TABLE students (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE, "
+                    "student_code TEXT, name TEXT NOT NULL, class_name TEXT, parent_chat_id TEXT, created_at TEXT NOT NULL)")
+        old.execute("INSERT INTO students (uid, name, class_name, parent_chat_id, created_at) "
+                    "VALUES ('AA11', 'Old', 'Physics', '42', 'x')")
+        old.commit(); old.close()
+        if appmod.USE_PG:
+            self.skipTest("SQLite migration check")
+        saved = appmod.DB_PATH
+        appmod.DB_PATH = path
+        try:
+            with appmod.db() as conn:
+                appmod.migrate_students(conn)
+                r = conn.execute("SELECT major, year, chat_id FROM students").fetchone()
+            self.assertEqual((r["major"], r["year"], r["chat_id"]), ("Physics", None, "42"))
+        finally:
+            appmod.DB_PATH = saved
 
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")

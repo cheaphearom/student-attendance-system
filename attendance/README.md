@@ -1,7 +1,7 @@
-# RFID Student Attendance System (with Telegram)
+# RFID University Attendance System (with Telegram)
 
 Students tap an RFID card or key fob. The reader shows a greeting on the LCD, beeps, opens the servo gate, and the
-server records check-in / check-out and messages the teacher (and optionally the parent) on Telegram.
+server records check-in / check-out and messages the lecturer group (and optionally the student) on Telegram.
 
 ```
  ┌──────────────┐  USB serial   ┌───────────┐   HTTPS    ┌──────────────────────┐   ┌──────────────┐
@@ -20,7 +20,7 @@ You can run the same server in two ways:
 | Database | Neon Postgres (`DATABASE_URL`) | SQLite file `attendance.db` |
 | Arduino UNO | via `bridge.py` on the PC | server reads the serial port directly |
 | ESP32 | `https://your-app.vercel.app/api/scan` | `http://<PC_IP>:5000/api/scan` |
-| Dashboard | from anywhere | on the school LAN |
+| Dashboard | from anywhere | on the campus LAN |
 
 ```
 attendance/
@@ -87,19 +87,20 @@ Every pin is a `#define` at the top of each `.ino`. Change them there.
 
 1. In Telegram, open **@BotFather** → `/newbot` → choose a name and username. Copy the **token**
    (looks like `123456789:AAH...`). This is the **bot token**.
-2. **Teacher / class group:** create a group, add your bot, and send any message in the group
+2. **Lecturer / department group:** create a group, add your bot, and send any message in the group
    (e.g. `/start@YourBot`). For a private chat, just open the bot and press **Start**.
 3. Open this URL in a browser (put your token in it):
    `https://api.telegram.org/bot<TOKEN>/getUpdates`
    Find `"chat":{"id": ... }`. Group IDs are negative, like `-1001234567890`. That is the **chat ID**.
    *If `result` is empty, send another message and reload. If a group still shows nothing, in BotFather run
    `/setprivacy` → Disable, or make the bot an admin.*
-4. **Parents (optional):** each parent opens your bot and presses **Start**. Their ID appears in `getUpdates`.
-   Put it in the student's *Parent Telegram chat ID* field.
+4. **Students (optional):** each student opens your bot and presses **Start**. Their ID appears in `getUpdates`.
+   Put it in the student's *Student's Telegram chat ID* field, so they get their own check-in/out messages.
 5. On the dashboard open **Settings → Telegram**, paste the bot token and the chat ID, click **Save**, then
    **Send test message**.
 
-Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival time, 🚫 unknown card (teacher only).
+Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival time, 🚫 unknown card (lecturer group only).
+Each message shows the student's major and year, e.g. 🎓 Computer Science, Year 2.
 
 ---
 
@@ -115,7 +116,7 @@ Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival
 4. **That's it for environment variables.** `DATABASE_URL` (added by Neon) is the only one. Everything else is
    stored in the database. If you connected Neon after the first deploy, **Redeploy** (Deployments → ⋯ → Redeploy).
 5. Open `https://<your-app>.vercel.app`. The first visit shows **Welcome! → Create the administrator account**:
-   enter the school name, a username and a password (min. 8 characters). Do this right after deploying, because the
+   enter the university name, a username and a password (min. 8 characters). Do this right after deploying, because the
    setup page closes for good once the first admin exists.
 6. You land on **Settings**. Paste the Telegram bot token and chat ID, adjust the late time if needed, and copy the
    **Device API key** for your ESP32 / UNO bridge.
@@ -189,7 +190,7 @@ Run the tests: `python test_app.py`
 | **History** | ✅ view | ✅ + download CSV |
 | **Students**, **Export**, **Settings** | ❌ | ✅ |
 
-Anyone with the link can watch attendance, for example on a TV in the office or on a teacher's phone. Unknown card
+Anyone with the link can watch attendance, for example on a TV in the office or on a lecturer's phone. Unknown card
 UIDs are hidden from the public view. Registering cards, changing settings and exporting need the admin login
 (top right **Admin login**).
 
@@ -198,14 +199,15 @@ UIDs are hidden from the public view. Registering cards, changing settings and e
 1. Tap a new card. The LCD shows **Unknown card / 31C1BA75** with a red LED and a long beep.
 2. On **Today**, the live scan log shows the UID with **Register this card →**. On **Students**, recent unknown UIDs
    appear as red chips. Click one to fill the UID field.
-3. Enter name (Khmer is fine), student ID, class, and optionally the parent chat ID → **Register**.
+3. Enter name (Khmer is fine), student ID, **major** and **year**, and optionally the student's Telegram chat ID →
+   **Register card**. Students are grouped on the dashboard by major and year (e.g. *Computer Science, Year 2*).
 4. Tap again → **Hi Sokha / IN 07:12 OK**.
 
 No hardware yet? Use **Simulate scan** on the Today page with any UID.
 
 ## 5. Attendance rules
 
-All times and limits below are edited in **Settings → School & rules**.
+All times and limits below are edited in **Settings → University and rules**.
 
 | Situation | Result | LCD |
 |---|---|---|
@@ -247,5 +249,5 @@ appears for every day, and missing days are marked Absent.
 | Forgot the admin password | Ask another admin to reset it: they delete your account and add it again in Settings. If you are the only admin, run in a SQL console (Neon dashboard → SQL Editor): `DELETE FROM admins;` then open the site to see the setup page again. |
 | Vercel: red "DATABASE_URL is not set" banner | Connect the Neon database under Storage, then redeploy. |
 | First scan of the morning is slow | That's a cold start (function + Neon waking up). `bridge.py` keeps it warm. ESP32 waits up to 8 s. |
-| Wrong times / everyone Late | In **Settings → School & rules**, set the time zone to `Asia/Phnom_Penh` and check *Late after*. On Windows, install `tzdata` (it's in requirements.txt). |
+| Wrong times / everyone Late | In **Settings → University and rules**, set the time zone to `Asia/Phnom_Penh` and check *Late after*. On Windows, install `tzdata` (it's in requirements.txt). |
 | Khmer looks garbled in Excel | Use the dashboard's CSV export (it has a BOM). Open it by double-clicking, not via "Import text" with another encoding. |

@@ -484,75 +484,93 @@ TEMPLATES = {
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --navy:#14213D; --navy-2:#24365E; --paper:#F4F6FA; --surface:#FFFFFF; --line:#E1E6EF; --line-2:#EEF1F6;
-  --ink:#1A2234; --mute:#5B6577; --gold:#F2B705; --gold-soft:#FFF6D6;
-  --ok:#1E7B4F; --ok-bg:#E3F3EA; --late:#9A5B00; --late-bg:#FDEFD3; --bad:#B42318; --bad-bg:#FDE7E4;
-  --info:#33508F; --info-bg:#E8EDF8;
+  --primary:#3B82F6; --primary-600:#2563EB; --primary-700:#1D4ED8; --primary-50:#EFF6FF; --primary-100:#DBEAFE;
+  --paper:#F8FAFC; --surface:#FFFFFF; --line:#E2E8F0; --line-2:#F1F5F9;
+  --ink:#0F172A; --ink-2:#334155; --mute:#64748B; --faint:#94A3B8;
+  --ok:#15803D; --ok-bg:#DCFCE7; --ok-bar:#22C55E;
+  --late:#B45309; --late-bg:#FEF3C7; --late-bar:#F59E0B;
+  --bad:#B91C1C; --bad-bg:#FEE2E2; --bad-bar:#F87171;
+  --info:#1D4ED8; --info-bg:#DBEAFE;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.06);
   --font:"Kantumruy Pro","Noto Sans Khmer","Khmer OS",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--font)}
-a{color:var(--navy-2);text-underline-offset:3px}
-:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--font)}
+a{color:var(--primary-600);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
 .num,td.t,.time{font-variant-numeric:tabular-nums}
 
-/* left sidebar */
-.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
-.side{background:var(--navy);color:#fff;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:22px 14px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;line-height:1.3;color:#fff;text-decoration:none;padding:4px 10px 22px}
-.brand i{width:12px;height:12px;border-radius:3px;background:var(--gold);transform:rotate(45deg);flex:none}
+/* sidebar */
+.shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh;background:linear-gradient(to right,var(--surface) 248px,var(--paper) 248px)}
+.side{background:var(--surface);box-shadow:1px 0 0 var(--line);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:20px 14px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:600;font-size:15px;line-height:1.3;color:var(--ink);text-decoration:none;padding:2px 8px 22px}
+.brand:hover{text-decoration:none}
+.mark{width:34px;height:34px;border-radius:9px;background:var(--primary);display:grid;place-items:center;flex:none}
+.mark svg{width:19px;height:19px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.brand small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.nav-label{font-size:12px;color:var(--faint);padding:0 12px 6px;font-weight:500}
 .nav{display:flex;flex-direction:column;gap:2px}
-.nav a{display:flex;align-items:center;gap:12px;color:#C8D2E8;text-decoration:none;padding:10px 12px;border-radius:9px;font-size:15px;white-space:nowrap}
-.nav a svg{width:19px;height:19px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.nav a:hover{color:#fff;background:rgba(255,255,255,.07)}
-.nav a.on{color:var(--navy);background:#fff;font-weight:600}
-.side-foot{margin-top:auto;border-top:1px solid rgba(255,255,255,.12);padding-top:14px}
-.side-foot .who-am-i{font-size:13px;color:#8F9BB8;padding:0 12px 6px}
-.side-foot a.cta{color:var(--navy);background:var(--gold);font-weight:600}
-.side-foot a.cta:hover{background:#FFC928;color:var(--navy)}
+.nav a{display:flex;align-items:center;gap:11px;color:var(--ink-2);text-decoration:none;padding:9px 12px;border-radius:8px;font-size:14.5px;font-weight:500;white-space:nowrap}
+.nav a svg{width:18px;height:18px;flex:none;stroke:var(--faint);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav a:hover{background:var(--line-2);color:var(--ink)}
+.nav a.on{background:var(--primary-50);color:var(--primary-700)}
+.nav a.on svg{stroke:var(--primary)}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+.side-foot .who-am-i{display:flex;align-items:center;gap:10px;padding:4px 12px 10px;font-size:13.5px;color:var(--ink-2)}
+.side-foot .who-am-i b{width:30px;height:30px;border-radius:50%;background:var(--primary-100);color:var(--primary-700);display:grid;place-items:center;font-size:13px;flex:none;text-transform:uppercase}
+.side-foot a.cta{background:var(--primary);color:#fff;justify-content:center}
+.side-foot a.cta svg{stroke:#fff}
+.side-foot a.cta:hover{background:var(--primary-600)}
 
-main{max-width:1180px;width:100%;padding:32px 32px 60px}
-h1{font-size:26px;line-height:1.25;margin:0 0 18px;font-weight:700}
-h2{font-size:18px;margin:0;font-weight:600}
-.sub{color:var(--mute);margin:0 0 4px}
+main{max-width:1240px;width:100%;padding:28px 36px 60px}
+h1{font-size:24px;line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em}
+h2{font-size:16px;margin:0;font-weight:600}
+.page-h{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 22px}
+.page-h p{margin:4px 0 0;color:var(--mute)}
 .mute{color:var(--mute);font-size:14px}
 .hint{color:var(--mute);font-size:13px;margin-top:4px}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px}
-.panel-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line-2)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.panel-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 20px;border-bottom:1px solid var(--line)}
 .panel-b{padding:18px 20px}
-.stack-gap>*+*{margin-top:18px}
+.stack-gap>*+*{margin-top:20px}
 
-/* hero: arrival summary */
-.hero{margin:0 0 26px}
-.hero .date{color:var(--mute);font-size:15px;margin:0 0 4px}
-.hero h1{font-size:clamp(26px,4vw,38px);margin:0 0 16px;letter-spacing:-.01em}
-.meter{display:flex;height:16px;border-radius:99px;overflow:hidden;background:var(--line);max-width:760px}
+/* summary */
+.summary{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));margin:0 0 22px}
+.summary>div{padding:20px 22px}
+.summary>div+div{border-left:1px solid var(--line)}
+.sum-label{font-size:13.5px;color:var(--mute);margin:0 0 6px;font-weight:500;display:flex;align-items:center;gap:8px}
+.sum-label i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.sum-big{margin:0;font-size:30px;font-weight:700;line-height:1.1;letter-spacing:-.02em}
+.sum-big span{font-size:15px;font-weight:500;color:var(--mute);letter-spacing:0;margin-left:4px}
+.sum-pct{font-size:13px;color:var(--mute);margin-top:4px}
+.meter{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--line-2);margin-top:14px}
 .meter span{display:block;height:100%}
-.meter .s-ok{background:var(--ok)} .meter .s-late{background:#E0A100} .meter .s-bad{background:#E9B9B3}
-.legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;font-size:15px}
-.legend span{display:inline-flex;align-items:center;gap:8px}
-.legend b{font-weight:700}
-.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.meter .s-ok{background:var(--ok-bar)} .meter .s-late{background:var(--late-bar)} .meter .s-bad{background:var(--bad-bar)}
 
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
 
-/* class groups */
+/* class tables */
 .cls+.cls{border-top:1px solid var(--line)}
-.cls-h{display:flex;justify-content:space-between;align-items:baseline;padding:14px 20px 6px}
-.cls-h h2{font-size:16px}
+.cls-h{display:flex;justify-content:space-between;align-items:center;padding:14px 20px 10px}
+.cls-h h2{font-size:15px}
+.badge{font-size:12.5px;font-weight:500;color:var(--ink-2);background:var(--line-2);border-radius:99px;padding:2px 10px}
 table{width:100%;border-collapse:collapse}
 table.roll{table-layout:fixed}
 table.roll td:first-child{overflow-wrap:break-word}
-th{font-size:13px;font-weight:500;color:var(--mute);text-align:left;padding:6px 20px}
-td{padding:10px 20px;border-top:1px solid var(--line-2);vertical-align:middle}
+th{font-size:12.5px;font-weight:500;color:var(--mute);text-align:left;padding:8px 20px;background:var(--paper);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+td{padding:11px 20px;border-top:1px solid var(--line-2);vertical-align:middle;color:var(--ink-2)}
+tbody tr:first-child td{border-top:0}
+tbody tr:hover td{background:#FBFCFE}
 td.t{white-space:nowrap;color:var(--ink)}
-td.t.empty{color:#A3ABBA}
-.who{display:flex;align-items:center;gap:12px}
-.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
-.av.Present{background:var(--ok-bg);color:var(--ok)} .av.Late{background:var(--late-bg);color:var(--late)} .av.Absent{background:#EEF1F6;color:#8A93A5}
-.who small{display:block;color:var(--mute);font-size:13px;line-height:1.2}
-.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+td.t.empty{color:var(--faint)}
+.who{display:flex;align-items:center;gap:12px;color:var(--ink);font-weight:500}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:14px;flex:none;background:var(--primary-50);color:var(--primary-700)}
+.av.Absent{background:var(--line-2);color:var(--faint)}
+.who small{display:block;color:var(--mute);font-size:12.5px;font-weight:400;line-height:1.2}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:6px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .p-Present,.p-IN,.p-OUT{background:var(--ok-bg);color:var(--ok)}
 .p-Late{background:var(--late-bg);color:var(--late)}
 .p-Absent,.p-DENY{background:var(--bad-bg);color:var(--bad)}
@@ -560,81 +578,87 @@ td.t.empty{color:#A3ABBA}
 .empty-state{padding:36px 20px;text-align:center;color:var(--mute)}
 
 /* arrivals feed */
-.live{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--mute)}
-.live i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(30,123,79,.5);animation:pulse 2s infinite}
-.live.off i{background:#A3ABBA;animation:none}
-@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(30,123,79,0)}100%{box-shadow:0 0 0 0 rgba(30,123,79,0)}}
+.live{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ok);font-weight:500;background:var(--ok-bg);padding:2px 9px;border-radius:99px}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--ok-bar);box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:pulse 2s infinite}
+.live.off{color:var(--mute);background:var(--line-2)}
+.live.off i{background:var(--faint);animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 6px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
 @media (prefers-reduced-motion:reduce){.live i{animation:none}}
-.feed{list-style:none;margin:0;padding:6px 0;max-height:560px;overflow-y:auto}
-.feed li{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;padding:9px 20px}
+.feed{list-style:none;margin:0;padding:4px 0;max-height:560px;overflow-y:auto}
+.feed li{display:grid;grid-template-columns:48px 1fr auto;gap:10px;align-items:center;padding:10px 20px}
 .feed li+li{border-top:1px solid var(--line-2)}
-.feed .time{color:var(--mute);font-size:14px}
-.feed .nm{min-width:0;overflow-wrap:anywhere}
-.feed .nm small{display:block;font-size:13px;color:var(--mute)}
-.feed .uid{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.feed .time{color:var(--mute);font-size:13.5px}
+.feed .nm{min-width:0;overflow-wrap:anywhere;font-weight:500}
+.feed .nm small{display:block;font-size:12.5px;color:var(--mute);font-weight:400}
+.feed .uid{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
 
 /* forms */
-label{display:block;font-size:14px;font-weight:500;margin-bottom:5px}
-input,select{font:inherit;font-size:15px;color:var(--ink);padding:9px 12px;border:1px solid #CBD2DE;border-radius:9px;background:#fff;width:100%}
-input:focus{border-color:var(--navy-2);outline:3px solid rgba(242,183,5,.45);outline-offset:0}
-input[type=checkbox]{width:auto;accent-color:var(--navy)}
-.field{margin-bottom:14px}
-.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px 16px;align-items:start}
+label{display:block;font-size:13.5px;font-weight:500;margin-bottom:6px;color:var(--ink-2)}
+input,select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;width:100%;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+input::placeholder{color:var(--faint)}
+input:focus{border-color:var(--primary);outline:3px solid rgba(59,130,246,.2);outline-offset:0}
+input[type=checkbox]{width:auto;accent-color:var(--primary);box-shadow:none}
+.field{margin-bottom:16px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;align-items:start}
 .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
 .row>.grow{flex:1 1 180px}
-.btn,button{font:inherit;font-size:15px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:9px;border:1px solid var(--navy);background:var(--navy);color:#fff;display:inline-block;text-decoration:none;line-height:1.3}
-.btn:hover,button:hover{background:var(--navy-2)}
-.btn.ghost,button.ghost{background:#fff;color:var(--navy);border-color:#CBD2DE}
-.btn.ghost:hover,button.ghost:hover{border-color:var(--navy);background:#fff}
-button.link-danger{background:none;border:0;color:var(--bad);padding:0;font-weight:500;font-size:14px}
+.btn,button{font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:8px;border:1px solid var(--primary);background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;line-height:1.3;box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.btn:hover,button:hover{background:var(--primary-600);border-color:var(--primary-600);text-decoration:none}
+.btn.ghost,button.ghost{background:#fff;color:var(--ink-2);border-color:#CBD5E1}
+.btn.ghost:hover,button.ghost:hover{background:var(--paper);border-color:#94A3B8;color:var(--ink)}
+button.link-danger{background:none;border:0;box-shadow:none;color:var(--bad);padding:0;font-weight:500;font-size:14px}
 button.link-danger:hover{text-decoration:underline;background:none}
-.actions{display:flex;gap:14px;align-items:center;justify-content:flex-end}
-.actions a{font-size:14px}
-.flash{padding:11px 16px;border-radius:10px;margin-bottom:18px;background:var(--info-bg);color:var(--info);border:1px solid #D3DCF0}
-.flash.error{background:var(--bad-bg);color:var(--bad);border-color:#F6CBC5}
-.flash.ok{background:var(--ok-bg);color:var(--ok);border-color:#C3E6D2}
+.actions{display:flex;gap:16px;align-items:center;justify-content:flex-end}
+.actions a{font-size:14px;font-weight:500}
+.flash{padding:11px 16px;border-radius:10px;margin-bottom:18px;background:var(--info-bg);color:var(--info);border:1px solid #BFDBFE}
+.flash.error{background:var(--bad-bg);color:var(--bad);border-color:#FECACA}
+.flash.ok{background:var(--ok-bg);color:var(--ok);border-color:#BBF7D0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{font:13px ui-monospace,Consolas,monospace;padding:6px 12px;border-radius:99px;border:1px dashed var(--bad);color:var(--bad);background:#fff;cursor:pointer}
-.chip:hover{background:var(--bad-bg)}
+.chip{font:13px ui-monospace,Consolas,monospace;padding:5px 12px;border-radius:99px;border:1px dashed #FCA5A5;color:var(--bad);background:#fff;cursor:pointer;box-shadow:none}
+.chip:hover{background:var(--bad-bg);border-color:var(--bad)}
 .mono{font-family:ui-monospace,Consolas,monospace}
-.key{font:15px ui-monospace,Consolas,monospace;background:var(--gold-soft);border:1px solid #F0DB93}
-.result{margin-top:12px;padding:10px 12px;border-radius:9px;background:var(--paper);font-size:14px}
+.key{font:14.5px ui-monospace,Consolas,monospace;background:var(--primary-50);border-color:var(--primary-100);color:var(--primary-700)}
+.result{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font-size:14px}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
 .tw{overflow-x:auto}
 
 /* auth pages */
-.auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--navy)}
-.auth .panel{width:100%;max-width:400px;padding:30px}
-.auth .brand{color:var(--navy);margin:0 0 6px;font-size:20px}
-.auth .brand i{width:14px;height:14px}
+.auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--paper)}
+.auth .panel{width:100%;max-width:400px;padding:32px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
+.auth .brand{padding:0 0 20px}
 
-@media (max-width:1100px){.layout{grid-template-columns:1fr}}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}.summary{grid-template-columns:repeat(3,1fr)}.summary>div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}.summary>div:nth-child(2){border-left:0}}
 @media (max-width:900px){.cols{grid-template-columns:1fr}}
 @media (max-width:760px){
   .shell{display:block}
-  .side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px 10px}
-  .brand{width:100%;padding:0 0 4px}
+  .side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 14px 10px;box-shadow:none;border-bottom:1px solid var(--line)}
+  .shell{background:none}
+  .brand{width:100%;padding:0 0 6px}
+  .nav-label{display:none}
   .nav,.side-foot{flex-direction:row;overflow-x:auto;scrollbar-width:none}
   .nav{flex:0 1 auto}
   .nav::-webkit-scrollbar{display:none}
-  .nav a{padding:7px 12px}
+  .nav a{padding:7px 11px}
   .nav a svg,.side-foot .who-am-i{display:none}
   .side-foot{margin:0;border:0;padding:0;display:flex}
   main{padding:22px 16px 48px}
 }
 @media (max-width:560px){
   main{padding:20px 14px 48px}
-  table.roll col:nth-child(2){width:62px} table.roll col:nth-child(4){width:84px}
-  table.roll .av{display:none}
-  table.roll .pill{padding:2px 8px;font-size:12px}
+  .summary>div{padding:16px}
+  .sum-big{font-size:24px}
   .hide-sm{display:none}
+  table.roll col:nth-child(2){width:62px} table.roll col:nth-child(4){width:92px}
+  table.roll .av{display:none}
+  table.roll .pill{padding:2px 7px;font-size:12px}
   th,td,.cls-h,.panel-h,.panel-b,.feed li{padding-left:14px;padding-right:14px}
 }
 </style></head><body>
 {% if active %}
 <div class="shell">
 <aside class="side">
-<a class="brand" href="{{ url_for('today') }}"><i></i>{{ school }}</a>
+<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>Attendance</small></span></a>
+<div class="nav-label">Menu</div>
 <nav class="nav" aria-label="Main">
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg> Today</a>
 <a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg> History</a>
@@ -645,7 +669,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 {% endif %}
 </nav>
 <div class="side-foot nav">
-{% if g.get('admin') %}<div class="who-am-i">Signed in as {{ g.admin.username }}</div>
+{% if g.get('admin') %}<div class="who-am-i"><b>{{ g.admin.username[:1] }}</b><span>{{ g.admin.username }}</span></div>
 <a href="{{ url_for('logout') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Log out</a>
 {% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Admin login</a>{% endif %}
 </div>
@@ -666,7 +690,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 </body></html>""",
 
 "setup.html": """{% extends 'base.html' %}{% block title %}Set up{% endblock %}{% block auth %}
-<p class="brand"><i></i>Attendance</p>
+<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>Attendance<small>First-time setup</small></span></p>
 <h1 style="font-size:22px;margin:0 0 6px">Create the admin account</h1>
 <p class="mute" style="margin:0 0 20px">You only do this once. After that, this page is closed and admins sign in with the account below.</p>
 <form method="post">
@@ -677,34 +701,39 @@ button.link-danger:hover{text-decoration:underline;background:none}
 <button style="width:100%;margin-top:6px">Create account</button></form>{% endblock %}""",
 
 "login.html": """{% extends 'base.html' %}{% block title %}Admin login{% endblock %}{% block auth %}
-<p class="brand"><i></i>{{ school }}</p>
-<p class="mute" style="margin:0 0 22px">Admin login for the attendance dashboard</p>
+<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>Attendance</small></span></p>
+<h1 style="font-size:20px;margin:0 0 4px">Admin login</h1>
+<p class="mute" style="margin:0 0 22px">Sign in to manage students and settings.</p>
 <form method="post">
 <div class="field"><label for="username">Username</label><input id="username" name="username" required autofocus autocomplete="username"></div>
 <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
 <button style="width:100%;margin-top:6px">Log in</button></form>
 <p style="margin:18px 0 0;text-align:center"><a href="{{ url_for('today') }}">View today's attendance without logging in</a></p>{% endblock %}""",
 
-"hero.html": """<section class="hero">
-<p class="date">{{ day_label }}</p>
+"hero.html": """<div class="page-h">
+<div><h1>{{ 'Today' if active == 'today' else 'Attendance report' }}</h1><p>{{ day_label }}</p></div>
+{% if active == 'history' %}<form class="row" method="get">
+<input aria-label="Date" type="date" name="date" value="{{ day }}" onchange="this.form.submit()" style="width:auto">
+{% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}
+</form>{% endif %}
+</div>
 {% if counts.total %}
-<h1><span class="num">{{ counts.present + counts.late }}</span> of <span class="num">{{ counts.total }}</span> students {{ 'arrived' if past else 'have arrived' }}</h1>
+<section class="panel summary">
+<div><p class="sum-label">{{ 'Arrived' if past else 'Arrived so far' }}</p>
+<p class="sum-big num">{{ counts.present + counts.late }}<span>of {{ counts.total }} students</span></p>
 <div class="meter" role="img" aria-label="{{ counts.present }} on time, {{ counts.late }} late, {{ counts.absent }} absent">
-<span class="s-ok" style="width:{{ 100 * counts.present / counts.total }}%"></span><span class="s-late" style="width:{{ 100 * counts.late / counts.total }}%"></span><span class="s-bad" style="width:{{ 100 * counts.absent / counts.total }}%"></span>
-</div>
-<div class="legend">
-<span><i style="background:var(--ok)"></i><b class="num">{{ counts.present }}</b> on time</span>
-<span><i style="background:#E0A100"></i><b class="num">{{ counts.late }}</b> late</span>
-<span><i style="background:#E9B9B3"></i><b class="num">{{ counts.absent }}</b> absent</span>
-</div>
-{% else %}<h1>No students registered yet</h1>
-{% if g.admin %}<a class="btn" href="{{ url_for('students') }}">Register students</a>{% else %}<p class="mute">An admin needs to register the students' cards first.</p>{% endif %}
-{% endif %}
-</section>""",
+<span class="s-ok" style="width:{{ 100 * counts.present / counts.total }}%"></span><span class="s-late" style="width:{{ 100 * counts.late / counts.total }}%"></span><span class="s-bad" style="width:{{ 100 * counts.absent / counts.total }}%"></span></div></div>
+<div><p class="sum-label"><i style="background:var(--ok-bar)"></i>On time</p><p class="sum-big num">{{ counts.present }}</p><p class="sum-pct num">{{ (100 * counts.present / counts.total)|round|int }}%</p></div>
+<div><p class="sum-label"><i style="background:var(--late-bar)"></i>Late</p><p class="sum-big num">{{ counts.late }}</p><p class="sum-pct num">{{ (100 * counts.late / counts.total)|round|int }}%</p></div>
+<div><p class="sum-label"><i style="background:var(--bad-bar)"></i>Absent</p><p class="sum-big num">{{ counts.absent }}</p><p class="sum-pct num">{{ (100 * counts.absent / counts.total)|round|int }}%</p></div>
+</section>
+{% else %}<div class="panel empty-state"><p style="margin:0 0 12px;font-size:16px;color:var(--ink)">No students registered yet</p>
+{% if g.admin %}<a class="btn" href="{{ url_for('students') }}">Register students</a>{% else %}<p class="mute" style="margin:0">An admin needs to register the students' cards first.</p>{% endif %}</div>
+{% endif %}""",
 
 "classes.html": """{% if groups %}<div class="panel">
 {% for g_name, g_rows in groups %}<section class="cls">
-<div class="cls-h"><h2>{{ g_name }}</h2><span class="mute num">{{ g_rows|rejectattr('status','equalto','Absent')|list|length }} of {{ g_rows|length }} in</span></div>
+<div class="cls-h"><h2>{{ g_name }}</h2><span class="badge num">{{ g_rows|rejectattr('status','equalto','Absent')|list|length }} of {{ g_rows|length }} in</span></div>
 <div class="tw"><table class="roll">
 <colgroup><col><col style="width:110px"><col class="hide-sm" style="width:110px"><col style="width:120px"></colgroup>
 <thead><tr><th>Student</th><th>Arrived</th><th class="hide-sm">Left</th><th>Status</th></tr></thead>
@@ -761,7 +790,7 @@ refresh(); setInterval(refresh, 8000);
 </script>{% endblock %}""",
 
 "students.html": """{% extends 'base.html' %}{% block title %}Students{% endblock %}{% block body %}
-<h1>Students</h1>
+<div class="page-h"><div><h1>Students</h1></div></div>
 <div class="panel" style="margin-bottom:22px">
 <div class="panel-h"><h2>{{ 'Edit ' ~ edit.name if edit else 'Register a card' }}</h2></div>
 <div class="panel-b">
@@ -796,16 +825,11 @@ refresh(); setInterval(refresh, 8000);
 </div>{% endblock %}""",
 
 "history.html": """{% extends 'base.html' %}{% block title %}History{% endblock %}{% block body %}
-<form class="row" method="get" style="margin-bottom:22px">
-<div><label for="date">Show the day</label><input id="date" type="date" name="date" value="{{ day }}" onchange="this.form.submit()"></div>
-<button class="ghost">Show</button>
-{% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}
-</form>
 {% include 'hero.html' %}
 {% include 'classes.html' %}{% endblock %}""",
 
 "export.html": """{% extends 'base.html' %}{% block title %}Export{% endblock %}{% block body %}
-<h1>Export to Excel</h1>
+<div class="page-h"><div><h1>Export to Excel</h1></div></div>
 <div class="panel" style="max-width:640px"><div class="panel-b">
 <form class="row" method="get" action="{{ url_for('export_csv') }}">
 <div><label for="start">From</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
@@ -815,7 +839,7 @@ refresh(); setInterval(refresh, 8000);
 </div></div>{% endblock %}""",
 
 "settings.html": """{% extends 'base.html' %}{% block title %}Settings{% endblock %}{% block body %}
-<h1>Settings</h1>
+<div class="page-h"><div><h1>Settings</h1></div></div>
 <div class="cols">
 <div class="stack-gap">
 <div class="panel"><div class="panel-h"><h2>School and rules</h2></div><div class="panel-b">
@@ -964,7 +988,8 @@ def report_ctx(day):
     rows, counts = day_report(day)
     groups = {}
     for r in rows:
-        groups.setdefault((r["class_name"] or "").strip() or "No class", []).append(r)
+        cls = (r["class_name"] or "").strip()
+        groups.setdefault(f"Class {cls}" if cls else "No class", []).append(r)
     d = date.fromisoformat(day)
     return {"day": day, "rows": rows, "counts": counts, "groups": sorted(groups.items()),
             "day_label": f"{d:%A}, {d.day} {d:%B %Y}",

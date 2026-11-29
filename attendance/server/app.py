@@ -479,234 +479,380 @@ TEMPLATES = {
 "base.html": """<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Attendance{% endblock %} · {{ school }}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;600&display=swap" rel="stylesheet">
+<title>{% block title %}Attendance{% endblock %} – {{ school }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f5f6f8;--card:#fff;--ink:#1d2433;--mute:#6b7383;--line:#e3e6eb;--pri:#2457d6;
---ok:#18864b;--okbg:#e3f5ea;--late:#a15c00;--latebg:#fff1d6;--bad:#c0262d;--badbg:#fde5e6;--info:#3d5a99;--infobg:#e6ecf8}
+:root{
+  --navy:#14213D; --navy-2:#24365E; --paper:#F4F6FA; --surface:#FFFFFF; --line:#E1E6EF; --line-2:#EEF1F6;
+  --ink:#1A2234; --mute:#5B6577; --gold:#F2B705; --gold-soft:#FFF6D6;
+  --ok:#1E7B4F; --ok-bg:#E3F3EA; --late:#9A5B00; --late-bg:#FDEFD3; --bad:#B42318; --bad-bg:#FDE7E4;
+  --info:#33508F; --info-bg:#E8EDF8;
+  --font:"Kantumruy Pro","Noto Sans Khmer","Khmer OS",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Khmer","Khmer OS",sans-serif}
-a{color:var(--pri);text-decoration:none} a:hover{text-decoration:underline}
-header{background:#1d2433;color:#fff}
-header .in{max-width:1100px;margin:auto;padding:10px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-header b{font-size:16px;margin-right:auto}
-header a{color:#c9d3ea;padding:4px 2px} header a.on{color:#fff;border-bottom:2px solid #fff}
-main{max-width:1100px;margin:auto;padding:16px}
-h1{font-size:20px;margin:4px 0 14px} h2{font-size:16px;margin:0 0 10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
-.stat .n{font-size:28px;font-weight:600;line-height:1.1} .stat .l{color:var(--mute);font-size:13px}
-.stat.ok .n{color:var(--ok)} .stat.late .n{color:var(--late)} .stat.bad .n{color:var(--bad)}
-.grid2{display:grid;grid-template-columns:2fr 1fr;gap:16px}
-.cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--font)}
+a{color:var(--navy-2);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
+.num,td.t,.time{font-variant-numeric:tabular-nums}
+
+/* top bar */
+.bar{background:var(--navy);color:#fff}
+.bar .in{max-width:1180px;margin:auto;padding:0 20px;height:60px;display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:#fff;text-decoration:none;white-space:nowrap;margin-right:auto}
+.brand i{width:12px;height:12px;border-radius:3px;background:var(--gold);transform:rotate(45deg);flex:none}
+.nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav a{color:#C8D2E8;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:15px;white-space:nowrap}
+.nav a:hover{color:#fff;background:rgba(255,255,255,.08)}
+.nav a.on{color:var(--navy);background:#fff;font-weight:600}
+.nav a.cta{color:var(--navy);background:var(--gold);font-weight:600}
+
+main{max-width:1180px;margin:auto;padding:28px 20px 60px}
+h1{font-size:26px;line-height:1.25;margin:0 0 18px;font-weight:700}
+h2{font-size:18px;margin:0;font-weight:600}
+.sub{color:var(--mute);margin:0 0 4px}
+.mute{color:var(--mute);font-size:14px}
+.hint{color:var(--mute);font-size:13px;margin-top:4px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.panel-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line-2)}
+.panel-b{padding:18px 20px}
+.stack-gap>*+*{margin-top:18px}
+
+/* hero: arrival summary */
+.hero{margin:0 0 26px}
+.hero .date{color:var(--mute);font-size:15px;margin:0 0 4px}
+.hero h1{font-size:clamp(26px,4vw,38px);margin:0 0 16px;letter-spacing:-.01em}
+.meter{display:flex;height:16px;border-radius:99px;overflow:hidden;background:var(--line);max-width:760px}
+.meter span{display:block;height:100%}
+.meter .s-ok{background:var(--ok)} .meter .s-late{background:#E0A100} .meter .s-bad{background:#E9B9B3}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;font-size:15px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend b{font-weight:700}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
+
+/* class groups */
+.cls+.cls{border-top:1px solid var(--line)}
+.cls-h{display:flex;justify-content:space-between;align-items:baseline;padding:14px 20px 6px}
+.cls-h h2{font-size:16px}
+table{width:100%;border-collapse:collapse}
+table.roll{table-layout:fixed}
+table.roll td:first-child{overflow-wrap:break-word}
+th{font-size:13px;font-weight:500;color:var(--mute);text-align:left;padding:6px 20px}
+td{padding:10px 20px;border-top:1px solid var(--line-2);vertical-align:middle}
+td.t{white-space:nowrap;color:var(--ink)}
+td.t.empty{color:#A3ABBA}
+.who{display:flex;align-items:center;gap:12px}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
+.av.Present{background:var(--ok-bg);color:var(--ok)} .av.Late{background:var(--late-bg);color:var(--late)} .av.Absent{background:#EEF1F6;color:#8A93A5}
+.who small{display:block;color:var(--mute);font-size:13px;line-height:1.2}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.p-Present,.p-IN,.p-OUT{background:var(--ok-bg);color:var(--ok)}
+.p-Late{background:var(--late-bg);color:var(--late)}
+.p-Absent,.p-DENY{background:var(--bad-bg);color:var(--bad)}
+.p-INFO{background:var(--info-bg);color:var(--info)}
+.empty-state{padding:36px 20px;text-align:center;color:var(--mute)}
+
+/* arrivals feed */
+.live{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--mute)}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(30,123,79,.5);animation:pulse 2s infinite}
+.live.off i{background:#A3ABBA;animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(30,123,79,0)}100%{box-shadow:0 0 0 0 rgba(30,123,79,0)}}
+@media (prefers-reduced-motion:reduce){.live i{animation:none}}
+.feed{list-style:none;margin:0;padding:6px 0;max-height:560px;overflow-y:auto}
+.feed li{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;padding:9px 20px}
+.feed li+li{border-top:1px solid var(--line-2)}
+.feed .time{color:var(--mute);font-size:14px}
+.feed .nm{min-width:0;overflow-wrap:anywhere}
+.feed .nm small{display:block;font-size:13px;color:var(--mute)}
+.feed .uid{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+
+/* forms */
+label{display:block;font-size:14px;font-weight:500;margin-bottom:5px}
+input,select{font:inherit;font-size:15px;color:var(--ink);padding:9px 12px;border:1px solid #CBD2DE;border-radius:9px;background:#fff;width:100%}
+input:focus{border-color:var(--navy-2);outline:3px solid rgba(242,183,5,.45);outline-offset:0}
+input[type=checkbox]{width:auto;accent-color:var(--navy)}
+.field{margin-bottom:14px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px 16px;align-items:start}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.row>.grow{flex:1 1 180px}
+.btn,button{font:inherit;font-size:15px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:9px;border:1px solid var(--navy);background:var(--navy);color:#fff;display:inline-block;text-decoration:none;line-height:1.3}
+.btn:hover,button:hover{background:var(--navy-2)}
+.btn.ghost,button.ghost{background:#fff;color:var(--navy);border-color:#CBD2DE}
+.btn.ghost:hover,button.ghost:hover{border-color:var(--navy);background:#fff}
+button.link-danger{background:none;border:0;color:var(--bad);padding:0;font-weight:500;font-size:14px}
+button.link-danger:hover{text-decoration:underline;background:none}
+.actions{display:flex;gap:14px;align-items:center;justify-content:flex-end}
+.actions a{font-size:14px}
+.flash{padding:11px 16px;border-radius:10px;margin-bottom:18px;background:var(--info-bg);color:var(--info);border:1px solid #D3DCF0}
+.flash.error{background:var(--bad-bg);color:var(--bad);border-color:#F6CBC5}
+.flash.ok{background:var(--ok-bg);color:var(--ok);border-color:#C3E6D2}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:13px ui-monospace,Consolas,monospace;padding:6px 12px;border-radius:99px;border:1px dashed var(--bad);color:var(--bad);background:#fff;cursor:pointer}
+.chip:hover{background:var(--bad-bg)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.key{font:15px ui-monospace,Consolas,monospace;background:var(--gold-soft);border:1px solid #F0DB93}
+.result{margin-top:12px;padding:10px 12px;border-radius:9px;background:var(--paper);font-size:14px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
 .tw{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--mute);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
-td.name{white-space:normal}
-.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600}
-.p-Present,.p-IN,.p-OUT{background:var(--okbg);color:var(--ok)}
-.p-Late{background:var(--latebg);color:var(--late)}
-.p-Absent,.p-DENY{background:var(--badbg);color:var(--bad)}
-.p-INFO{background:var(--infobg);color:var(--info)}
-form.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
-form.stack .fld{margin-bottom:10px}
-label{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
-input,select{font:inherit;padding:7px 9px;border:1px solid #cbd0d8;border-radius:7px;background:#fff;width:100%}
-input[type=checkbox]{width:auto}
-.f{flex:1 1 160px}
-button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;border:1px solid var(--pri);background:var(--pri);color:#fff;display:inline-block}
-.btn.sec,button.sec{background:#fff;color:var(--pri)} button.danger{background:#fff;color:var(--bad);border-color:var(--bad);padding:3px 10px;font-size:13px}
-.flash{padding:9px 12px;border-radius:8px;margin-bottom:12px;background:var(--infobg);color:var(--info)}
-.flash.error{background:var(--badbg);color:var(--bad)} .flash.ok{background:var(--okbg);color:var(--ok)}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;padding:3px 10px;border-radius:99px;border:1px dashed var(--bad);color:var(--bad);background:#fff;cursor:pointer}
-.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
-.mute{color:var(--mute);font-size:13px}
-.hint{color:var(--mute);font-size:12px;margin-top:3px}
-.log td{padding:5px 6px;font-size:13px}
-@media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.grid2,.cols2{grid-template-columns:1fr}}
+
+/* auth pages */
+.auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--navy)}
+.auth .panel{width:100%;max-width:400px;padding:30px}
+.auth .brand{color:var(--navy);margin:0 0 6px;font-size:20px}
+.auth .brand i{width:14px;height:14px}
+
+@media (max-width:900px){.layout,.cols{grid-template-columns:1fr}}
+@media (max-width:560px){
+  main{padding:20px 14px 48px}
+  .bar .in{padding:12px 14px 10px;gap:8px;height:auto;flex-wrap:wrap}
+  .brand{width:100%}
+  .nav{width:100%;margin:0 -4px}
+  table.roll col:nth-child(2){width:62px} table.roll col:nth-child(4){width:84px}
+  table.roll .av{display:none}
+  table.roll .pill{padding:2px 8px;font-size:12px}
+  .hide-sm{display:none}
+  th,td,.cls-h,.panel-h,.panel-b,.feed li{padding-left:14px;padding-right:14px}
+}
 </style></head><body>
 {% if active %}
-<header><div class="in"><b>📇 {{ school }}</b>
+<header class="bar"><div class="in">
+<a class="brand" href="{{ url_for('today') }}"><i></i>{{ school }}</a>
+<nav class="nav">
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}">Today</a>
 <a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}">History</a>
 {% if g.get('admin') %}
 <a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
 <a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}">Export</a>
 <a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}">Settings</a>
-<a href="{{ url_for('logout') }}">Logout ({{ g.admin.username }})</a>
-{% else %}<a href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}</div></header>
-{% endif %}
+<a href="{{ url_for('logout') }}" title="Signed in as {{ g.admin.username }}">Log out</a>
+{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}
+</nav></div></header>
 <main>
-{% if db_warning %}<div class="flash error">⚠️ {{ db_warning }}</div>{% endif %}
+{% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
 {% block body %}{% endblock %}
-</main></body></html>""",
+</main>
+{% else %}
+<div class="auth"><div class="panel">
+{% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
+{% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+{% block auth %}{% endblock %}
+</div></div>
+{% endif %}
+</body></html>""",
 
-"setup.html": """{% extends 'base.html' %}{% block title %}Setup{% endblock %}{% block body %}
-<div class="card" style="max-width:420px;margin:40px auto">
-<h1>📇 Welcome!</h1><p class="mute">Create the administrator account for the attendance dashboard.
-This page is shown only once, until the first admin exists.</p>
-<form method="post" class="stack">
-<div class="fld"><label>School name</label><input name="school_name" required value="{{ cfg.school_name }}"></div>
-<div class="fld"><label>Admin username</label><input name="username" required autocomplete="username" value="admin"></div>
-<div class="fld"><label>Password (min. 8 characters)</label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div>
-<div class="fld"><label>Repeat password</label><input type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
-<button style="width:100%">Create admin &amp; continue</button></form></div>{% endblock %}""",
+"setup.html": """{% extends 'base.html' %}{% block title %}Set up{% endblock %}{% block auth %}
+<p class="brand"><i></i>Attendance</p>
+<h1 style="font-size:22px;margin:0 0 6px">Create the admin account</h1>
+<p class="mute" style="margin:0 0 20px">You only do this once. After that, this page is closed and admins sign in with the account below.</p>
+<form method="post">
+<div class="field"><label for="school_name">School name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="username">Username</label><input id="username" name="username" required autocomplete="username" value="admin"></div>
+<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+<div class="field"><label for="password2">Repeat password</label><input id="password2" type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
+<button style="width:100%;margin-top:6px">Create account</button></form>{% endblock %}""",
 
-"login.html": """{% extends 'base.html' %}{% block title %}Login{% endblock %}{% block body %}
-<div class="card" style="max-width:360px;margin:60px auto">
-<h1>📇 {{ school }}</h1><p class="mute">Attendance dashboard</p>
-<form method="post" class="stack">
-<div class="fld"><label>Username</label><input name="username" required autofocus autocomplete="username"></div>
-<div class="fld"><label>Password</label><input type="password" name="password" required autocomplete="current-password"></div>
-<button style="width:100%">Log in</button></form></div>{% endblock %}""",
+"login.html": """{% extends 'base.html' %}{% block title %}Admin login{% endblock %}{% block auth %}
+<p class="brand"><i></i>{{ school }}</p>
+<p class="mute" style="margin:0 0 22px">Admin login for the attendance dashboard</p>
+<form method="post">
+<div class="field"><label for="username">Username</label><input id="username" name="username" required autofocus autocomplete="username"></div>
+<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
+<button style="width:100%;margin-top:6px">Log in</button></form>
+<p style="margin:18px 0 0;text-align:center"><a href="{{ url_for('today') }}">View today's attendance without logging in</a></p>{% endblock %}""",
 
-"report.html": """<div class="stats">
-<div class="stat"><div class="n">{{ counts.total }}</div><div class="l">Students</div></div>
-<div class="stat ok"><div class="n">{{ counts.present }}</div><div class="l">On time</div></div>
-<div class="stat late"><div class="n">{{ counts.late }}</div><div class="l">Late</div></div>
-<div class="stat bad"><div class="n">{{ counts.absent }}</div><div class="l">Absent</div></div>
+"hero.html": """<section class="hero">
+<p class="date">{{ day_label }}</p>
+{% if counts.total %}
+<h1><span class="num">{{ counts.present + counts.late }}</span> of <span class="num">{{ counts.total }}</span> students {{ 'arrived' if past else 'have arrived' }}</h1>
+<div class="meter" role="img" aria-label="{{ counts.present }} on time, {{ counts.late }} late, {{ counts.absent }} absent">
+<span class="s-ok" style="width:{{ 100 * counts.present / counts.total }}%"></span><span class="s-late" style="width:{{ 100 * counts.late / counts.total }}%"></span><span class="s-bad" style="width:{{ 100 * counts.absent / counts.total }}%"></span>
 </div>
-<div class="card"><h2>Students · {{ day }}</h2><div class="tw"><table>
-<tr><th>Name</th><th>ID</th><th>Class</th><th>Check-in</th><th>Check-out</th><th>Status</th></tr>
-{% for r in rows %}<tr><td class="name">{{ r.name }}</td><td>{{ r.student_code or '' }}</td><td>{{ r.class_name or '' }}</td>
-<td>{{ r.check_in or '–' }}</td><td>{{ r.check_out or '–' }}</td><td><span class="pill p-{{ r.status }}">{{ r.status }}</span></td></tr>
-{% else %}<tr><td colspan="6" class="mute">No students yet — <a href="{{ url_for('students') }}">register one</a>.</td></tr>{% endfor %}
-</table></div></div>""",
+<div class="legend">
+<span><i style="background:var(--ok)"></i><b class="num">{{ counts.present }}</b> on time</span>
+<span><i style="background:#E0A100"></i><b class="num">{{ counts.late }}</b> late</span>
+<span><i style="background:#E9B9B3"></i><b class="num">{{ counts.absent }}</b> absent</span>
+</div>
+{% else %}<h1>No students registered yet</h1>
+{% if g.admin %}<a class="btn" href="{{ url_for('students') }}">Register students</a>{% else %}<p class="mute">An admin needs to register the students' cards first.</p>{% endif %}
+{% endif %}
+</section>""",
+
+"classes.html": """{% if groups %}<div class="panel">
+{% for g_name, g_rows in groups %}<section class="cls">
+<div class="cls-h"><h2>{{ g_name }}</h2><span class="mute num">{{ g_rows|rejectattr('status','equalto','Absent')|list|length }} of {{ g_rows|length }} in</span></div>
+<div class="tw"><table class="roll">
+<colgroup><col><col style="width:110px"><col class="hide-sm" style="width:110px"><col style="width:120px"></colgroup>
+<thead><tr><th>Student</th><th>Arrived</th><th class="hide-sm">Left</th><th>Status</th></tr></thead>
+<tbody>{% for r in g_rows %}<tr>
+<td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.name[:1] }}</span><div>{{ r.name }}{% if r.student_code %}<small>{{ r.student_code }}</small>{% endif %}</div></div></td>
+<td class="t{{ ' empty' if not r.check_in }}">{{ r.check_in[:5] if r.check_in else '—' }}</td>
+<td class="t hide-sm{{ ' empty' if not r.check_out }}">{{ r.check_out[:5] if r.check_out else '—' }}</td>
+<td><span class="pill p-{{ r.status }}">{{ 'On time' if r.status == 'Present' else r.status }}</span></td>
+</tr>{% endfor %}</tbody></table></div></section>{% endfor %}
+</div>{% endif %}""",
 
 "today.html": """{% extends 'base.html' %}{% block title %}Today{% endblock %}{% block body %}
-<h1>Today · {{ day }}</h1>
-<div class="grid2"><div>{% include 'report.html' %}</div>
-<div>
+{% include 'hero.html' %}
+<div class="layout">
+<div>{% include 'classes.html' %}</div>
+<aside class="stack-gap">
+<div class="panel">
+<div class="panel-h"><h2>Arrivals</h2><span class="live" id="live"><i></i><span>Live</span></span></div>
+<ul class="feed" id="feed"><li><span></span><span class="mute">Loading…</span><span></span></li></ul>
+</div>
 {% if g.admin %}
-<div class="card"><h2>Simulate scan</h2>
+<div class="panel"><div class="panel-h"><h2>Try a card</h2></div><div class="panel-b">
 <form class="row" method="post" action="{{ url_for('simulate') }}">
-<div class="f"><input name="uid" placeholder="Card UID e.g. 31C1BA75" required class="mono"></div><button>Scan</button></form>
-{% if last_reply %}<p class="mono mute" style="margin:8px 0 0">→ {{ last_reply }}</p>{% endif %}</div>
-<div class="card"><h2>Telegram</h2>
-<form method="post" action="{{ url_for('test_telegram') }}"><button class="sec">Send test message</button></form>
-<p class="mute" style="margin:8px 0 0">{% if tg_ok %}Bot configured.{% else %}Not configured — add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
-{% if serial_text %}<br>Serial: {{ serial_text }}{% endif %}</p></div>
-{% endif %}
-<div class="card"><h2>Live scan log <span class="mute" id="upd"></span></h2>
-<div class="tw"><table class="log" id="log"><tr><td class="mute">Loading…</td></tr></table></div></div>
+<div class="grow"><label for="uid" class="mute" style="font-weight:400">Card UID, without a reader</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div><button>Scan</button></form>
+{% if last_reply %}<div class="result">Reader would show: <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ last_reply.split('|')[0] }}</span></div>{% endif %}
 </div></div>
+<div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">{% if tg_ok %}Messages go to the teacher group and to parents with a chat ID.{% else %}Not set up yet. Add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
+{% if serial_text %}<br>Arduino UNO: {{ serial_text }}{% endif %}</p>
+<form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">Send test message</button></form>
+</div></div>
+{% endif %}
+</aside></div>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LABEL = {IN:'In', OUT:'Out', INFO:'Again', DENY:'Denied'};
 async function refresh(){
+  const live = document.getElementById('live');
   try{
     const r = await fetch('{{ url_for('api_scans') }}', {cache:'no-store'});
     if(!r.ok) throw 0;
     const data = await r.json();
-    document.getElementById('log').innerHTML = data.length ? data.map(s =>
-      `<tr><td>${esc(s.time)}</td><td><span class="pill p-${esc(s.result)}">${esc(s.result)}</span></td>
-       <td>${s.name ? esc(s.name) : (s.uid ? `<span class="mono">${esc(s.uid)}</span>` : '<span class="mute">Unknown card</span>')}
-       ${s.registered || !s.uid ? '' : `<br><a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register this card →</a>`}</td>
-       <td class="mute">${esc(s.source)}</td></tr>`).join('') : '<tr><td class="mute">No scans yet today.</td></tr>';
-    document.getElementById('upd').textContent = '· updated ' + new Date().toLocaleTimeString();
-  }catch(e){ document.getElementById('upd').textContent = '· offline'; }
+    document.getElementById('feed').innerHTML = data.length ? data.map(s => {
+      let who;
+      if (s.name) who = esc(s.name);
+      else if (s.uid) who = `Unknown card<small><span class="uid">${esc(s.uid)}</span> · <a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register</a></small>`;
+      else who = '<span class="mute">Unknown card</span>';
+      return `<li><span class="time">${esc(s.time.slice(0,5))}</span><span class="nm">${who}</span><span class="pill p-${esc(s.result)}">${LABEL[s.result] || esc(s.result)}</span></li>`;
+    }).join('') : '<li style="display:block" class="mute">No cards scanned yet today.</li>';
+    live.className = 'live'; live.lastElementChild.textContent = 'Live';
+  }catch(e){ live.className = 'live off'; live.lastElementChild.textContent = 'Offline'; }
 }
 refresh(); setInterval(refresh, 8000);
 </script>{% endblock %}""",
 
 "students.html": """{% extends 'base.html' %}{% block title %}Students{% endblock %}{% block body %}
 <h1>Students</h1>
-<div class="card"><h2>{{ 'Edit student' if edit else 'Register student' }}</h2>
-{% if unknown %}<p class="mute" style="margin:0 0 6px">Recently scanned unregistered cards (click to fill):</p>
-<div class="chips" style="margin-bottom:12px">{% for u in unknown %}
-<button type="button" class="chip" onclick="document.getElementById('uid').value='{{ u.uid }}';document.getElementById('name').focus()" title="last seen {{ u.last }}">{{ u.uid }}</button>{% endfor %}</div>{% endif %}
-<form class="row" method="post" action="{{ url_for('save_student') }}">
+<div class="panel" style="margin-bottom:22px">
+<div class="panel-h"><h2>{{ 'Edit ' ~ edit.name if edit else 'Register a card' }}</h2></div>
+<div class="panel-b">
+{% if unknown and not edit %}<p style="margin:0 0 8px;font-size:15px">Cards scanned but not registered yet. Pick one to fill in the UID:</p>
+<div class="chips" style="margin-bottom:18px">{% for u in unknown %}
+<button type="button" class="chip" onclick="document.getElementById('uid').value='{{ u.uid }}';document.getElementById('name').focus()" title="Last scanned {{ u.last[:16]|replace('T',' ') }}">{{ u.uid }}</button>{% endfor %}</div>{% endif %}
+<form method="post" action="{{ url_for('save_student') }}">
 <input type="hidden" name="id" value="{{ edit.id if edit else '' }}">
-<div class="f"><label>Card UID *</label><input id="uid" name="uid" class="mono" required value="{{ edit.uid if edit else prefill }}" placeholder="31C1BA75"></div>
-<div class="f"><label>Name *</label><input id="name" name="name" required value="{{ edit.name if edit else '' }}"></div>
-<div class="f"><label>Student ID</label><input name="student_code" value="{{ edit.student_code or '' if edit else '' }}"></div>
-<div class="f"><label>Class</label><input name="class_name" value="{{ edit.class_name or '' if edit else '' }}"></div>
-<div class="f"><label>Parent Telegram chat ID</label><input name="parent_chat_id" value="{{ edit.parent_chat_id or '' if edit else '' }}" placeholder="optional"></div>
-<div><button>{{ 'Save' if edit else 'Register' }}</button>{% if edit %} <a class="btn sec" href="{{ url_for('students') }}">Cancel</a>{% endif %}</div>
-</form></div>
-<div class="card"><h2>All students ({{ rows|length }})</h2><div class="tw"><table>
-<tr><th>UID</th><th>Name</th><th>ID</th><th>Class</th><th>Parent chat</th><th></th></tr>
-{% for s in rows %}<tr><td class="mono">{{ s.uid }}</td><td class="name">{{ s.name }}</td><td>{{ s.student_code or '' }}</td>
-<td>{{ s.class_name or '' }}</td><td class="mono">{{ s.parent_chat_id or '' }}</td>
-<td><a href="{{ url_for('students', edit=s.id) }}">Edit</a>
-<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" style="display:inline" onsubmit="return confirm('Delete {{ s.name|e }} and their attendance records?')">
-<button class="danger">Delete</button></form></td></tr>
-{% else %}<tr><td colspan="6" class="mute">No students yet.</td></tr>{% endfor %}
-</table></div></div>{% endblock %}""",
+<div class="fgrid">
+<div><label for="uid">Card UID</label><input id="uid" name="uid" class="mono" required value="{{ edit.uid if edit else prefill }}" placeholder="31C1BA75"></div>
+<div><label for="name">Full name</label><input id="name" name="name" required value="{{ edit.name if edit else '' }}" placeholder="សុខា Sokha"></div>
+<div><label for="student_code">Student ID</label><input id="student_code" name="student_code" value="{{ edit.student_code or '' if edit else '' }}"></div>
+<div><label for="class_name">Class</label><input id="class_name" name="class_name" value="{{ edit.class_name or '' if edit else '' }}" placeholder="12A"></div>
+<div><label for="parent_chat_id">Parent's Telegram chat ID</label><input id="parent_chat_id" name="parent_chat_id" value="{{ edit.parent_chat_id or '' if edit else '' }}" placeholder="Optional"></div>
+</div>
+<p class="hint" style="margin:10px 0 16px">Tip: write the name in Khmer and Latin letters. The reader's screen can only show the Latin part.</p>
+<div class="row"><button>{{ 'Save changes' if edit else 'Register card' }}</button>{% if edit %}<a class="btn ghost" href="{{ url_for('students') }}">Cancel</a>{% endif %}</div>
+</form></div></div>
+
+<div class="panel">
+<div class="panel-h"><h2>All students</h2><span class="mute num">{{ rows|length }} registered</span></div>
+{% if rows %}<div class="tw"><table>
+<thead><tr><th>Student</th><th>Class</th><th class="hide-sm">Card UID</th><th class="hide-sm">Parent chat</th><th></th></tr></thead>
+<tbody>{% for s in rows %}<tr>
+<td><div class="who"><span class="av Present" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
+<td>{{ s.class_name or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
+<td class="hide-sm">{{ 'Yes' if s.parent_chat_id else '—' }}</td>
+<td><div class="actions"><a href="{{ url_for('students', edit=s.id) }}">Edit</a>
+<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" onsubmit="return confirm('Delete {{ s.name|e }} and all of their attendance records?')"><button class="link-danger">Delete</button></form></div></td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty-state">No students yet. Tap a new card on the reader, then pick its UID above.</p>{% endif %}
+</div>{% endblock %}""",
 
 "history.html": """{% extends 'base.html' %}{% block title %}History{% endblock %}{% block body %}
-<h1>History</h1>
-<div class="card"><form class="row" method="get">
-<div class="f" style="flex:0 1 220px"><label>Date</label><input type="date" name="date" value="{{ day }}"></div>
-<button>Show</button>
-{% if g.admin %}<a class="btn sec" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}</form></div>
-{% include 'report.html' %}{% endblock %}""",
+<form class="row" method="get" style="margin-bottom:22px">
+<div><label for="date">Show the day</label><input id="date" type="date" name="date" value="{{ day }}" onchange="this.form.submit()"></div>
+<button class="ghost">Show</button>
+{% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}
+</form>
+{% include 'hero.html' %}
+{% include 'classes.html' %}{% endblock %}""",
 
 "export.html": """{% extends 'base.html' %}{% block title %}Export{% endblock %}{% block body %}
-<h1>Export CSV</h1>
-<div class="card"><form class="row" method="get" action="{{ url_for('export_csv') }}">
-<div class="f" style="flex:0 1 200px"><label>From</label><input type="date" name="start" value="{{ start }}" required></div>
-<div class="f" style="flex:0 1 200px"><label>To</label><input type="date" name="end" value="{{ end }}" required></div>
+<h1>Export to Excel</h1>
+<div class="panel" style="max-width:640px"><div class="panel-b">
+<form class="row" method="get" action="{{ url_for('export_csv') }}">
+<div><label for="start">From</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
+<div><label for="end">To</label><input id="end" type="date" name="end" value="{{ end }}" required></div>
 <button>Download CSV</button></form>
-<p class="mute">UTF-8 with BOM — opens directly in Excel with Khmer names intact. Absent students are included for each day.</p></div>
-{% endblock %}""",
+<p class="mute" style="margin:16px 0 0">One row per student per day, including absences. The file opens directly in Excel with Khmer names shown correctly.</p>
+</div></div>{% endblock %}""",
 
 "settings.html": """{% extends 'base.html' %}{% block title %}Settings{% endblock %}{% block body %}
 <h1>Settings</h1>
-<div class="cols2">
-<div>
-<div class="card"><h2>School &amp; rules</h2>
-<form method="post" action="{{ url_for('save_general') }}" class="stack">
-<div class="fld"><label>School name</label><input name="school_name" required value="{{ cfg.school_name }}"></div>
-<div class="fld"><label>Time zone</label><input name="timezone" required value="{{ cfg.timezone }}"><div class="hint">IANA name, e.g. Asia/Phnom_Penh</div></div>
-<div class="fld"><label>Late after (HH:MM)</label><input name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"></div>
-<div class="fld"><label>Minimum minutes before check-out</label><input type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"></div>
-<div class="fld"><label>Ignore repeat taps within (seconds)</label><input type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"></div>
-<button>Save</button></form></div>
+<div class="cols">
+<div class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>School and rules</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_general') }}">
+<div class="field"><label for="school_name">School name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="fgrid" style="margin-bottom:14px">
+<div><label for="late_after">Late after</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">24-hour time, e.g. 07:30</div></div>
+<div><label for="timezone">Time zone</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">e.g. Asia/Phnom_Penh</div></div>
+<div><label for="co">Earliest check-out</label><input id="co" type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"><div class="hint">Minutes after arriving</div></div>
+<div><label for="cd">Ignore repeat taps</label><input id="cd" type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"><div class="hint">Seconds</div></div>
+</div>
+<button>Save</button></form></div></div>
 
-<div class="card"><h2>Telegram</h2>
-<form method="post" action="{{ url_for('save_telegram') }}" class="stack">
-<div class="fld"><label>Bot token</label><input type="password" name="telegram_bot_token" autocomplete="off"
- placeholder="{{ 'Saved (…' ~ cfg.telegram_bot_token[-4:] ~ ') — leave empty to keep' if cfg.telegram_bot_token else '123456789:AAH…' }}">
-<div class="hint">From @BotFather. {% if cfg.telegram_bot_token %}<label style="display:inline"><input type="checkbox" name="clear_token" value="1"> remove saved token</label>{% endif %}</div></div>
-<div class="fld"><label>Teacher / class group chat ID</label><input name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
-<button>Save</button></form>
-<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:8px"><button class="sec">Send test message</button></form></div>
+<div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_telegram') }}">
+<div class="field"><label for="tok">Bot token</label><input id="tok" type="password" name="telegram_bot_token" autocomplete="off"
+ placeholder="{{ 'Saved, ends in ' ~ cfg.telegram_bot_token[-4:] ~ '. Leave empty to keep it.' if cfg.telegram_bot_token else 'From @BotFather, e.g. 123456789:AAH…' }}">
+{% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> Remove the saved token</label>{% endif %}</div>
+<div class="field"><label for="chat">Teacher or class group chat ID</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<div class="row"><button>Save</button></div></form>
+<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">Send test message</button></form>
+</div></div>
 </div>
 
-<div>
-<div class="card"><h2>Device API key</h2>
-<p class="mute" style="margin-top:0">Put this in <span class="mono">API_KEY</span> in the ESP32 sketch, and use it with <span class="mono">bridge.py --key</span> for the Arduino UNO.</p>
-<form method="post" action="{{ url_for('save_device_key') }}" class="stack">
-<div class="fld"><input id="apikey" name="device_api_key" class="mono" required minlength="8" value="{{ cfg.device_api_key }}"></div>
-<button type="button" class="sec" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">Generate new</button>
-<button onclick="return confirm('Devices using the old key will stop working until you update them. Save?')">Save</button></form></div>
+<div class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>Device key</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">Readers use this key to send scans. Copy it into <span class="mono">API_KEY</span> in the ESP32 sketch, or pass it to <span class="mono">bridge.py --key</span> for the Arduino UNO.</p>
+<form method="post" action="{{ url_for('save_device_key') }}">
+<div class="field"><input id="apikey" name="device_api_key" class="key" required minlength="8" value="{{ cfg.device_api_key }}" aria-label="Device key"></div>
+<div class="row">
+<button type="button" class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('apikey').value);this.textContent='Copied'">Copy</button>
+<button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">New key</button>
+<button onclick="return confirm('Readers using the old key stop working until you update them. Save the new key?')">Save</button></div></form></div></div>
 
-<div class="card"><h2>Admin accounts</h2>
-<div class="tw"><table><tr><th>Username</th><th>Created</th><th></th></tr>
-{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">(you)</span>{% endif %}</td><td class="mute">{{ a.created_at[:10] }}</td>
-<td>{% if a.id != g.admin.id %}<form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" onsubmit="return confirm('Delete admin {{ a.username|e }}?')"><button class="danger">Delete</button></form>{% endif %}</td></tr>{% endfor %}
-</table></div>
-<h2 style="margin-top:14px">Add admin</h2>
-<form method="post" action="{{ url_for('add_admin') }}" class="row">
-<div class="f"><input name="username" placeholder="username" required autocomplete="off"></div>
-<div class="f"><input type="password" name="password" placeholder="password (min. 8)" required minlength="8" autocomplete="new-password"></div>
-<button>Add</button></form>
-<h2 style="margin-top:14px">Change my password</h2>
-<form method="post" action="{{ url_for('change_password') }}" class="stack">
-<div class="fld"><input type="password" name="current" placeholder="current password" required autocomplete="current-password"></div>
-<div class="fld"><input type="password" name="new" placeholder="new password (min. 8)" required minlength="8" autocomplete="new-password"></div>
-<button>Change password</button></form></div>
+<div class="panel"><div class="panel-h"><h2>Admins</h2></div>
+<table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">(you)</span>{% endif %}</td><td class="mute">Since {{ a.created_at[:10] }}</td>
+<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" onsubmit="return confirm('Remove admin {{ a.username|e }}?')"><button class="link-danger">Remove</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<div class="panel-b" style="border-top:1px solid var(--line-2)">
+<form method="post" action="{{ url_for('add_admin') }}">
+<label>Add an admin</label>
+<div class="row"><div class="grow"><input name="username" placeholder="Username" required autocomplete="off" aria-label="New admin username"></div>
+<div class="grow"><input type="password" name="password" placeholder="Password, 8+ characters" required minlength="8" autocomplete="new-password" aria-label="New admin password"></div>
+<button>Add</button></div></form>
+<form method="post" action="{{ url_for('change_password') }}" style="margin-top:18px">
+<label>Change your password</label>
+<div class="row"><div class="grow"><input type="password" name="current" placeholder="Current password" required autocomplete="current-password" aria-label="Current password"></div>
+<div class="grow"><input type="password" name="new" placeholder="New password" required minlength="8" autocomplete="new-password" aria-label="New password"></div>
+<button>Change</button></div></form>
+</div></div>
 
-{% if not on_vercel %}<div class="card"><h2>Arduino UNO (local server only)</h2>
-<form method="post" action="{{ url_for('save_serial') }}" class="stack">
-<div class="fld"><label>Serial port</label><input name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3 or /dev/ttyUSB0 (empty = off)"></div>
-<div class="fld"><label>Baud</label><input type="number" name="serial_baud" value="{{ cfg.serial_baud }}"></div>
-<button>Save</button><div class="hint">Restart <span class="mono">python app.py</span> to apply.</div></form></div>{% endif %}
+{% if not on_vercel %}<div class="panel"><div class="panel-h"><h2>Arduino UNO on this computer</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_serial') }}">
+<div class="fgrid" style="margin-bottom:14px">
+<div><label for="sp">Serial port</label><input id="sp" name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3"><div class="hint">Leave empty if no UNO is plugged in</div></div>
+<div><label for="sb">Baud</label><input id="sb" type="number" name="serial_baud" value="{{ cfg.serial_baud }}"></div>
+</div>
+<button>Save</button><p class="hint">Restart python app.py after changing this.</p></form></div></div>{% endif %}
 </div></div>{% endblock %}""",
 }
 
@@ -793,6 +939,18 @@ def day_report(day):
     return rows, counts
 
 
+def report_ctx(day):
+    """Template context for the hero + per-class tables (Today and History)."""
+    rows, counts = day_report(day)
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["class_name"] or "").strip() or "No class", []).append(r)
+    d = date.fromisoformat(day)
+    return {"day": day, "rows": rows, "counts": counts, "groups": sorted(groups.items()),
+            "day_label": f"{d:%A}, {d.day} {d:%B %Y}",
+            "past": day < get_cfg().now().date().isoformat()}
+
+
 def safe_next(nxt):
     return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else url_for("today")
 
@@ -853,12 +1011,11 @@ def logout():
 def today():
     cfg = get_cfg()
     day = cfg.now().date().isoformat()
-    rows, counts = day_report(day)
     serial_text = ""
     if serial_status["enabled"]:
         serial_text = f"{serial_status['port']} " + ("connected" if serial_status["connected"]
                                                      else f"not connected ({serial_status['error'] or 'waiting'})")
-    return render_template("today.html", active="today", day=day, rows=rows, counts=counts,
+    return render_template("today.html", active="today", **report_ctx(day),
                            tg_ok=bool(cfg.get("telegram_bot_token") and cfg.get("telegram_chat_id")),
                            serial_text=serial_text, last_reply=session.pop("last_reply", None))
 
@@ -870,7 +1027,7 @@ def api_scans():
         rows = conn.execute(
             "SELECT sc.uid, sc.ts, sc.result, sc.source, st.name FROM scans sc "
             "LEFT JOIN students st ON st.uid = sc.uid WHERE sc.ts LIKE ? "
-            "ORDER BY sc.id DESC LIMIT 30", (day + "%",)).fetchall()
+            "ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day + "%",)).fetchall()
     admin = g.admin is not None
     return jsonify([{"uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
                      "source": r["source"], "name": r["name"], "registered": r["name"] is not None}
@@ -961,8 +1118,7 @@ def delete_student(sid):
 @app.route("/history")
 def history():
     day = parse_day(request.args.get("date"))
-    rows, counts = day_report(day)
-    return render_template("history.html", active="history", day=day, rows=rows, counts=counts)
+    return render_template("history.html", active="history", **report_ctx(day))
 
 
 @app.route("/export")

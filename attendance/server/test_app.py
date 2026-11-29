@@ -162,7 +162,7 @@ class AttendanceTest(unittest.TestCase):
         r = c.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"Admin login", r.data)
-        self.assertNotIn(b"Simulate scan", r.data)
+        self.assertNotIn(b"Try a card", r.data)
         self.assertEqual(c.get("/history").status_code, 200)
         self.assertNotIn(b"Download CSV", c.get("/history").data)
         scans = c.get("/api/scans").get_json()

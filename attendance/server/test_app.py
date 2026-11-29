@@ -193,6 +193,23 @@ class AttendanceTest(unittest.TestCase):
         finally:
             appmod.DB_PATH = saved
 
+    def test_khmer_language(self):
+        self.login()
+        r = self.c.get("/lang/km", headers={"Referer": "http://localhost/students"})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("lang=km", r.headers.get("Set-Cookie", ""))
+        for page, word in [("/", "ថ្ងៃនេះ"), ("/students", "បន្ថែមនិស្សិត"), ("/settings", "ការកំណត់"),
+                           ("/history", "របាយការណ៍វត្តមាន"), ("/export", "នាំចេញទៅ Excel")]:
+            html = self.c.get(page).data.decode()
+            self.assertIn(word, html, page)
+            self.assertIn('lang="km"', html)
+        r = self.c.post("/settings/general", data={"school_name": "X", "timezone": "Mars/Base", "late_after": "07:30"},
+                        follow_redirects=True)
+        self.assertIn("តំបន់ម៉ោងមិនត្រឹមត្រូវ", r.data.decode())  # translated flash message
+        self.c.get("/lang/en")
+        self.assertIn(b"Add student", self.c.get("/students").data)
+        self.assertEqual(self.c.get("/lang/xx").status_code, 302)  # unknown language ignored
+
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])

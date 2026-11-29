@@ -231,6 +231,12 @@ appears for every day, and missing days are marked Absent.
 
 ---
 
+## Language and dark mode
+
+The header has a **ខ្មែរ / EN** switch and a sun/moon button. The language is remembered per browser (cookie), and the
+theme follows the device setting until you pick one. Khmer covers the whole dashboard: menus, buttons, messages and
+dates. The reader's LCD, Telegram messages and the CSV column names stay in English (the 16×2 LCD cannot show Khmer).
+
 ## Testing without hardware
 
 `server/device_sim.py` behaves like the ESP32 reader: it sends taps to `/api/scan` with the device key and prints

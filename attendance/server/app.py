@@ -655,22 +655,79 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .auth .panel{width:100%;max-width:400px;padding:32px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
 .auth .brand{padding:0 0 20px}
 
+/* top header */
+.main-col{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;height:60px;display:flex;align-items:center;gap:14px;padding:0 36px;background:rgba(255,255,255,.92);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
+.crumbs{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);min-width:0;margin-right:auto}
+.crumbs b{color:var(--ink);font-weight:600;white-space:nowrap}
+.crumbs span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumbs svg{width:14px;height:14px;stroke:var(--faint);fill:none;stroke-width:2;flex:none}
+.clock{font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.clock svg{width:16px;height:16px;stroke:var(--faint);fill:none;stroke-width:1.8}
+.icon-btn{width:38px;height:38px;padding:0;border-radius:9px;background:#fff;border:1px solid var(--line);color:var(--ink-2);box-shadow:none;display:inline-grid;place-items:center}
+.icon-btn:hover{background:var(--paper);border-color:#CBD5E1}
+.icon-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
+.menu-btn{display:none}
+.user-menu{position:relative}
+.user-btn{display:flex;align-items:center;gap:9px;background:none;border:1px solid transparent;box-shadow:none;color:var(--ink-2);padding:4px 8px 4px 4px;font-weight:500}
+.user-btn:hover{background:var(--line-2);border-color:transparent}
+.user-btn b{width:32px;height:32px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:13px;text-transform:uppercase}
+.user-btn svg{width:15px;height:15px;stroke:var(--mute);fill:none;stroke-width:2}
+.menu-pop{position:absolute;right:0;top:calc(100% + 6px);min-width:200px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.12);padding:6px;display:none}
+.menu-pop.open{display:block}
+.menu-pop .mp-head{padding:8px 10px 10px;border-bottom:1px solid var(--line-2);margin-bottom:4px;font-size:13px;color:var(--mute)}
+.menu-pop .mp-head b{display:block;color:var(--ink);font-size:14px}
+.menu-pop a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;color:var(--ink-2);font-size:14px}
+.menu-pop a:hover{background:var(--line-2);text-decoration:none}
+.menu-pop a.danger{color:var(--bad)}
+.backdrop{display:none}
+
+/* modal dialogs */
+dialog.modal{border:0;padding:0;border-radius:14px;width:min(600px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-shadow:0 24px 64px rgba(15,23,42,.25);color:var(--ink)}
+dialog.modal.sm{width:min(420px,calc(100vw - 32px))}
+dialog.modal::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(2px)}
+dialog.modal[open]{animation:pop .16s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){dialog.modal[open]{animation:none}}
+.m-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 22px 0}
+.m-h h2{font-size:18px}
+.m-h p{margin:4px 0 0;color:var(--mute);font-size:14px}
+.m-b{padding:18px 22px}
+.m-f{display:flex;justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid var(--line);background:var(--paper);border-radius:0 0 14px 14px}
+.m-x{width:34px;height:34px;flex:none}
+.danger-ic{width:44px;height:44px;border-radius:50%;background:var(--bad-bg);display:grid;place-items:center;margin-bottom:12px}
+.danger-ic svg{width:22px;height:22px;stroke:var(--bad);fill:none;stroke-width:2;stroke-linecap:round}
+button.danger,.btn.danger{background:#DC2626;border-color:#DC2626}
+button.danger:hover{background:#B91C1C;border-color:#B91C1C}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.f2 .full{grid-column:1/-1}
+
+/* list toolbar */
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+.search{position:relative;flex:1 1 240px}
+.search svg{position:absolute;left:11px;top:50%;width:17px;height:17px;transform:translateY(-50%);stroke:var(--faint);fill:none;stroke-width:2}
+.search input{padding-left:36px}
+.toolbar select{width:auto;min-width:150px}
+select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.icon-act{background:none;border:1px solid transparent;box-shadow:none;color:var(--mute);width:34px;height:34px;padding:0;display:inline-grid;place-items:center;border-radius:8px}
+.icon-act svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.icon-act:hover{background:var(--line-2);color:var(--ink)}
+.icon-act.del:hover{background:var(--bad-bg);color:var(--bad)}
+.notice{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 20px;margin-bottom:20px;border-color:#FECACA;background:#FFFBFB}
+.notice p{margin:0;font-size:14.5px}
+
 @media (max-width:1100px){.layout{grid-template-columns:1fr}.summary{grid-template-columns:repeat(3,1fr)}.summary>div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}.summary>div:nth-child(2){border-left:0}}
 @media (max-width:900px){.cols{grid-template-columns:1fr}}
-@media (max-width:760px){
-  .shell{display:block}
-  .side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 14px 10px;box-shadow:none;border-bottom:1px solid var(--line)}
-  .shell{background:none}
-  .brand{width:100%;padding:0 0 6px}
-  .nav-label{display:none}
-  .nav,.side-foot{flex-direction:row;overflow-x:auto;scrollbar-width:none}
-  .nav{flex:0 1 auto}
-  .nav::-webkit-scrollbar{display:none}
-  .nav a{padding:7px 11px}
-  .nav a svg,.side-foot .who-am-i{display:none}
-  .side-foot{margin:0;border:0;padding:0;display:flex}
+@media (max-width:900px){
+  .shell{display:block;background:none}
+  .side{position:fixed;left:0;top:0;bottom:0;width:260px;z-index:50;transform:translateX(-100%);transition:transform .2s ease;box-shadow:none}
+  .shell.nav-open .side{transform:none;box-shadow:0 0 40px rgba(15,23,42,.25)}
+  .shell.nav-open .backdrop{display:block;position:fixed;inset:0;z-index:40;background:rgba(15,23,42,.4)}
+  .menu-btn{display:inline-grid}
+  .topbar{padding:0 16px}
   main{padding:22px 16px 48px}
 }
+@media (max-width:560px){.clock{display:none}.f2{grid-template-columns:1fr}.user-btn span{display:none}}
 @media (max-width:560px){
   main{padding:20px 14px 48px}
   .summary>div{padding:16px}
@@ -683,8 +740,8 @@ button.link-danger:hover{text-decoration:underline;background:none}
 }
 </style></head><body>
 {% if active %}
-<div class="shell">
-<aside class="side">
+<div class="shell" id="shell">
+<aside class="side" id="side">
 <a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>Attendance</small></span></a>
 <div class="nav-label">Menu</div>
 <nav class="nav" aria-label="Main">
@@ -702,12 +759,50 @@ button.link-danger:hover{text-decoration:underline;background:none}
 {% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Admin login</a>{% endif %}
 </div>
 </aside>
+<div class="backdrop" onclick="toggleNav(false)"></div>
+<div class="main-col">
+<header class="topbar">
+<button type="button" class="icon-btn menu-btn" aria-label="Open menu" onclick="toggleNav(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<div class="crumbs"><span>{{ school }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><b>{{ {'today':'Today','history':'History','students':'Students','export':'Export','settings':'Settings'}[active] }}</b></div>
+<div class="clock" title="University time ({{ cfg.timezone }})"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="clock"></span></div>
+{% if g.get('admin') %}<div class="user-menu">
+<button type="button" class="user-btn" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(this)"><b>{{ g.admin.username[:1] }}</b><span>{{ g.admin.username }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+<div class="menu-pop" id="user-pop">
+<div class="mp-head"><b>{{ g.admin.username }}</b>Administrator</div>
+<a href="{{ url_for('settings') }}#admins">Change password</a>
+<a href="{{ url_for('logout') }}" class="danger">Log out</a>
+</div></div>
+{% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}
+</header>
 <main>
 {% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
 {% block body %}{% endblock %}
 </main>
 </div>
+</div>
+
+<dialog class="modal sm" id="confirm-dlg" aria-labelledby="confirm-title">
+<div class="m-b" style="padding-top:24px">
+<div class="danger-ic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
+<h2 id="confirm-title" style="margin-bottom:6px">Are you sure?</h2><p class="mute" id="confirm-text" style="margin:0"></p></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">Cancel</button><button type="button" class="danger" id="confirm-ok">Confirm</button></div>
+</dialog>
+
+<script>
+function toggleNav(open){document.getElementById('shell').classList.toggle('nav-open', open);}
+function toggleUserMenu(btn){const p=document.getElementById('user-pop');const o=!p.classList.contains('open');p.classList.toggle('open',o);btn.setAttribute('aria-expanded',o);}
+document.addEventListener('click',e=>{const p=document.getElementById('user-pop');if(p&&!e.target.closest('.user-menu'))p.classList.remove('open');});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){toggleNav(false);const p=document.getElementById('user-pop');if(p)p.classList.remove('open');}});
+(function clock(){const el=document.getElementById('clock');if(!el)return;
+  const f=new Intl.DateTimeFormat('en-GB',{timeZone:{{ cfg.timezone|tojson }},weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const tick=()=>{try{el.textContent=f.format(new Date());}catch(e){}};tick();setInterval(tick,15000);})();
+/* Forms with data-confirm="message" ask in a dialog before submitting. */
+document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f.dataset.confirmed)return;e.preventDefault();
+  const d=document.getElementById('confirm-dlg');document.getElementById('confirm-title').textContent=f.dataset.confirmTitle||'Are you sure?';
+  document.getElementById('confirm-text').textContent=f.dataset.confirm;const ok=document.getElementById('confirm-ok');
+  ok.textContent=f.dataset.confirmButton||'Confirm';ok.onclick=()=>{f.dataset.confirmed='1';d.close();f.requestSubmit?f.requestSubmit():f.submit();};d.showModal();});
+</script>
 {% else %}
 <div class="auth"><div class="panel">
 {% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
@@ -818,41 +913,81 @@ refresh(); setInterval(refresh, 8000);
 </script>{% endblock %}""",
 
 "students.html": """{% extends 'base.html' %}{% block title %}Students{% endblock %}{% block body %}
-<div class="page-h"><div><h1>Students</h1></div></div>
-<div class="panel" style="margin-bottom:22px">
-<div class="panel-h"><h2>{{ 'Edit ' ~ edit.name if edit else 'Register a card' }}</h2></div>
-<div class="panel-b">
-{% if unknown and not edit %}<p style="margin:0 0 8px;font-size:15px">Cards scanned but not registered yet. Pick one to fill in the UID:</p>
-<div class="chips" style="margin-bottom:18px">{% for u in unknown %}
-<button type="button" class="chip" onclick="document.getElementById('uid').value='{{ u.uid }}';document.getElementById('name').focus()" title="Last scanned {{ u.last[:16]|replace('T',' ') }}">{{ u.uid }}</button>{% endfor %}</div>{% endif %}
-<form method="post" action="{{ url_for('save_student') }}">
-<input type="hidden" name="id" value="{{ edit.id if edit else '' }}">
-<div class="fgrid">
-<div><label for="uid">Card UID</label><input id="uid" name="uid" class="mono" required value="{{ edit.uid if edit else prefill }}" placeholder="31C1BA75"></div>
-<div><label for="name">Full name</label><input id="name" name="name" required value="{{ edit.name if edit else '' }}" placeholder="សុខា Sokha"></div>
-<div><label for="student_code">Student ID</label><input id="student_code" name="student_code" value="{{ edit.student_code or '' if edit else '' }}"></div>
-<div><label for="major">Major</label><input id="major" name="major" list="majors" value="{{ edit.major or '' if edit else '' }}" placeholder="Computer Science">
-<datalist id="majors">{% for m in majors %}<option value="{{ m }}">{% endfor %}</datalist></div>
-<div><label for="year">Year</label><select id="year" name="year"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}"{{ ' selected' if edit and edit.year == y }}>Year {{ y }}</option>{% endfor %}</select></div>
-<div><label for="chat_id">Student's Telegram chat ID</label><input id="chat_id" name="chat_id" value="{{ edit.chat_id or '' if edit else '' }}" placeholder="Optional"></div>
-</div>
-<p class="hint" style="margin:10px 0 16px">Tip: write the name in Khmer and Latin letters. The reader's screen can only show the Latin part.</p>
-<div class="row"><button>{{ 'Save changes' if edit else 'Register card' }}</button>{% if edit %}<a class="btn ghost" href="{{ url_for('students') }}">Cancel</a>{% endif %}</div>
-</form></div></div>
+<div class="page-h"><div><h1>Students</h1><p>{{ rows|length }} registered</p></div>
+<button type="button" onclick="openStudent()"><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg>Add student</button></div>
+
+{% if unknown %}<div class="panel notice">
+<p><b>{{ unknown|length }} unknown card{{ 's' if unknown|length != 1 }}</b> scanned recently. Click one to register it:</p>
+<div class="chips">{% for u in unknown %}<button type="button" class="chip" onclick="openStudent({uid: '{{ u.uid }}'})" title="Last scanned {{ u.last[:16]|replace('T',' ') }}">{{ u.uid }}</button>{% endfor %}</div>
+</div>{% endif %}
 
 <div class="panel">
-<div class="panel-h"><h2>All students</h2><span class="mute num">{{ rows|length }} registered</span></div>
-{% if rows %}<div class="tw"><table>
-<thead><tr><th>Student</th><th>Major</th><th>Year</th><th class="hide-sm">Card UID</th><th class="hide-sm">Telegram</th><th></th></tr></thead>
-<tbody>{% for s in rows %}<tr>
-<td><div class="who"><span class="av Present" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
+{% if rows %}
+<div class="toolbar">
+<label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+<input id="q" type="search" placeholder="Search by name, student ID or card UID" aria-label="Search students" oninput="filterRows()"></label>
+<select id="fm" aria-label="Filter by major" onchange="filterRows()"><option value="">All majors</option>{% for m in majors %}<option>{{ m }}</option>{% endfor %}</select>
+<select id="fy" aria-label="Filter by year" onchange="filterRows()"><option value="">All years</option>{% for y in range(1, 7) %}<option value="{{ y }}">Year {{ y }}</option>{% endfor %}</select>
+</div>
+<div class="tw"><table>
+<thead><tr><th>Student</th><th>Major</th><th>Year</th><th class="hide-sm">Card UID</th><th class="hide-sm">Telegram</th><th style="width:96px"></th></tr></thead>
+<tbody id="rows">{% for s in rows %}<tr data-major="{{ s.major or '' }}" data-year="{{ s.year or '' }}" data-q="{{ (s.name ~ ' ' ~ (s.student_code or '') ~ ' ' ~ s.uid)|lower }}">
+<td><div class="who"><span class="av" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
 <td>{{ s.major or '—' }}</td><td>{{ s.year or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
 <td class="hide-sm">{{ 'Yes' if s.chat_id else '—' }}</td>
-<td><div class="actions"><a href="{{ url_for('students', edit=s.id) }}">Edit</a>
-<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" onsubmit="return confirm('Delete {{ s.name|e }} and all of their attendance records?')"><button class="link-danger">Delete</button></form></div></td>
-</tr>{% endfor %}</tbody></table></div>
-{% else %}<p class="empty-state">No students yet. Tap a new card on the reader, then pick its UID above.</p>{% endif %}
-</div>{% endblock %}""",
+<td><div class="actions" style="gap:2px">
+<button type="button" class="icon-act" title="Edit" aria-label="Edit {{ s.name }}" onclick='openStudent({{ {"id": s.id, "uid": s.uid, "name": s.name, "student_code": s.student_code or "", "major": s.major or "", "year": s.year or "", "chat_id": s.chat_id or ""}|tojson }})'><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" data-confirm-title="Delete {{ s.name }}?" data-confirm="This also deletes all of their attendance records. This can't be undone." data-confirm-button="Delete student">
+<button class="icon-act del" title="Delete" aria-label="Delete {{ s.name }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
+</div></td></tr>{% endfor %}</tbody></table></div>
+<p class="empty-state" id="no-match" hidden>No students match your search.</p>
+{% else %}<div class="empty-state"><p style="margin:0 0 14px;color:var(--ink);font-size:16px">No students yet</p>
+<p style="margin:0 0 16px">Tap a new card on the reader, or add a student by hand.</p><button type="button" onclick="openStudent()">Add student</button></div>{% endif %}
+</div>
+
+<dialog class="modal" id="student-dlg" aria-labelledby="sd-title">
+<form method="post" action="{{ url_for('save_student') }}">
+<div class="m-h"><div><h2 id="sd-title">Add student</h2><p id="sd-sub">Register a new RFID card.</p></div>
+<button type="button" class="icon-btn m-x" aria-label="Close" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-b">
+<input type="hidden" name="id" id="sd-id">
+<div class="f2">
+<div class="full"><label for="sd-name">Full name</label><input id="sd-name" name="name" required placeholder="សុខា Sokha"><div class="hint">Write Khmer and Latin. The reader's screen only shows the Latin part.</div></div>
+<div><label for="sd-uid">Card UID</label><input id="sd-uid" name="uid" class="mono" required placeholder="31C1BA75"></div>
+<div><label for="sd-code">Student ID</label><input id="sd-code" name="student_code" placeholder="CS24001"></div>
+<div><label for="sd-major">Major</label><input id="sd-major" name="major" list="majors" placeholder="Computer Science">
+<datalist id="majors">{% for m in majors %}<option value="{{ m }}">{% endfor %}</datalist></div>
+<div><label for="sd-year">Year</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">Year {{ y }}</option>{% endfor %}</select></div>
+<div class="full"><label for="sd-chat">Student's Telegram chat ID</label><input id="sd-chat" name="chat_id" placeholder="Optional"><div class="hint">If set, the student also gets their own check-in and check-out messages.</div></div>
+</div></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">Cancel</button><button id="sd-save">Add student</button></div>
+</form></dialog>
+
+<script>
+function openStudent(s){
+  s = s || {};
+  const d = document.getElementById('student-dlg'), edit = !!s.id;
+  document.getElementById('sd-title').textContent = edit ? 'Edit student' : 'Add student';
+  document.getElementById('sd-sub').textContent = edit ? s.name : (s.uid ? 'Register card ' + s.uid + '.' : 'Register a new RFID card.');
+  document.getElementById('sd-save').textContent = edit ? 'Save changes' : 'Add student';
+  for (const [k, id] of [['id','sd-id'],['uid','sd-uid'],['name','sd-name'],['student_code','sd-code'],['major','sd-major'],['year','sd-year'],['chat_id','sd-chat']])
+    document.getElementById(id).value = s[k] ?? '';
+  d.showModal();
+  document.getElementById(s.uid && !edit ? 'sd-name' : (edit ? 'sd-name' : 'sd-uid')).focus();
+}
+function filterRows(){
+  const q = (document.getElementById('q').value || '').trim().toLowerCase(),
+        m = document.getElementById('fm').value, y = document.getElementById('fy').value;
+  let shown = 0;
+  for (const tr of document.querySelectorAll('#rows tr')) {
+    const ok = (!q || tr.dataset.q.includes(q)) && (!m || tr.dataset.major === m) && (!y || tr.dataset.year === y);
+    tr.hidden = !ok; shown += ok;
+  }
+  document.getElementById('no-match').hidden = shown > 0;
+}
+{% if edit %}openStudent({{ {"id": edit.id, "uid": edit.uid, "name": edit.name, "student_code": edit.student_code or "", "major": edit.major or "", "year": edit.year or "", "chat_id": edit.chat_id or ""}|tojson }});
+{% elif prefill %}openStudent({uid: {{ prefill|tojson }}});{% endif %}
+</script>{% endblock %}""",
 
 "history.html": """{% extends 'base.html' %}{% block title %}History{% endblock %}{% block body %}
 {% include 'hero.html' %}
@@ -897,16 +1032,16 @@ refresh(); setInterval(refresh, 8000);
 <div class="stack-gap">
 <div class="panel"><div class="panel-h"><h2>Device key</h2></div><div class="panel-b">
 <p class="mute" style="margin:0 0 12px">Readers use this key to send scans. Copy it into <span class="mono">API_KEY</span> in the ESP32 sketch, or pass it to <span class="mono">bridge.py --key</span> for the Arduino UNO.</p>
-<form method="post" action="{{ url_for('save_device_key') }}">
+<form method="post" action="{{ url_for('save_device_key') }}" data-confirm-title="Save the new device key?" data-confirm="Readers using the old key stop working until you put the new key in the ESP32 sketch and the UNO bridge." data-confirm-button="Save key">
 <div class="field"><input id="apikey" name="device_api_key" class="key" required minlength="8" value="{{ cfg.device_api_key }}" aria-label="Device key"></div>
 <div class="row">
 <button type="button" class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('apikey').value);this.textContent='Copied'">Copy</button>
 <button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">New key</button>
-<button onclick="return confirm('Readers using the old key stop working until you update them. Save the new key?')">Save</button></div></form></div></div>
+<button>Save</button></div></form></div></div>
 
-<div class="panel"><div class="panel-h"><h2>Admins</h2></div>
+<div class="panel" id="admins"><div class="panel-h"><h2>Admins</h2></div>
 <table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">(you)</span>{% endif %}</td><td class="mute">Since {{ a.created_at[:10] }}</td>
-<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" onsubmit="return confirm('Remove admin {{ a.username|e }}?')"><button class="link-danger">Remove</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" data-confirm-title="Remove admin {{ a.username }}?" data-confirm="They will no longer be able to log in." data-confirm-button="Remove"><button class="link-danger">Remove</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <div class="panel-b" style="border-top:1px solid var(--line-2)">
 <form method="post" action="{{ url_for('add_admin') }}">
 <label>Add an admin</label>

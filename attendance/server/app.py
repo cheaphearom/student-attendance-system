@@ -662,6 +662,9 @@ TEMPLATES = {
 <style>
 :root{
   --primary:#3B82F6; --primary-600:#2563EB; --primary-700:#1D4ED8; --primary-50:#EFF6FF; --primary-100:#DBEAFE;
+  --grad:linear-gradient(135deg,#3B82F6 0%,#2563EB 60%,#1D4ED8 100%);
+  --grad-hover:linear-gradient(135deg,#2F74EC 0%,#1D4ED8 60%,#1E40AF 100%);
+  --grad-glow:0 4px 14px rgba(59,130,246,.35);
   --paper:#F8FAFC; --surface:#FFFFFF; --line:#E2E8F0; --line-2:#F1F5F9;
   --ink:#0F172A; --ink-2:#334155; --mute:#64748B; --faint:#94A3B8;
   --ok:#15803D; --ok-bg:#DCFCE7; --ok-bar:#22C55E;
@@ -686,7 +689,7 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .side{background:var(--surface);box-shadow:1px 0 0 var(--line);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:20px 14px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:600;font-size:15px;line-height:1.3;color:var(--ink);text-decoration:none;padding:2px 8px 22px}
 .brand:hover{text-decoration:none}
-.mark{width:34px;height:34px;border-radius:9px;background:var(--primary);display:grid;place-items:center;flex:none}
+.mark{width:34px;height:34px;border-radius:9px;background:var(--grad);box-shadow:var(--grad-glow);display:grid;place-items:center;flex:none}
 .mark svg{width:19px;height:19px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .brand small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
 .nav-label{font-size:12px;color:var(--faint);padding:0 12px 6px;font-weight:500}
@@ -694,14 +697,15 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .nav a{display:flex;align-items:center;gap:11px;color:var(--ink-2);text-decoration:none;padding:9px 12px;border-radius:8px;font-size:14.5px;font-weight:500;white-space:nowrap}
 .nav a svg{width:18px;height:18px;flex:none;stroke:var(--faint);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav a:hover{background:var(--line-2);color:var(--ink)}
-.nav a.on{background:var(--primary-50);color:var(--primary-700)}
-.nav a.on svg{stroke:var(--primary)}
+.nav a.on{background:var(--grad);color:#fff;box-shadow:var(--grad-glow)}
+.nav a.on svg{stroke:#fff}
+.nav a.on:hover{color:#fff;background:var(--grad-hover)}
 .side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
 .side-foot .who-am-i{display:flex;align-items:center;gap:10px;padding:4px 12px 10px;font-size:13.5px;color:var(--ink-2)}
 .side-foot .who-am-i b{width:30px;height:30px;border-radius:50%;background:var(--primary-100);color:var(--primary-700);display:grid;place-items:center;font-size:13px;flex:none;text-transform:uppercase}
-.side-foot a.cta{background:var(--primary);color:#fff;justify-content:center}
+.side-foot a.cta{background:var(--grad);color:#fff;justify-content:center}
 .side-foot a.cta svg{stroke:#fff}
-.side-foot a.cta:hover{background:var(--primary-600)}
+.side-foot a.cta:hover{background:var(--grad-hover)}
 
 main{max-width:1240px;width:100%;padding:28px 36px 60px}
 h1{font-size:24px;line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em}
@@ -781,8 +785,8 @@ input[type=checkbox]{width:auto;accent-color:var(--primary);box-shadow:none}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;align-items:start}
 .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
 .row>.grow{flex:1 1 180px}
-.btn,button{font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:8px;border:1px solid var(--primary);background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;line-height:1.3;box-shadow:0 1px 2px rgba(15,23,42,.08)}
-.btn:hover,button:hover{background:var(--primary-600);border-color:var(--primary-600);text-decoration:none}
+.btn,button{font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:8px;border:1px solid transparent;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;line-height:1.3;box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.btn:hover,button:hover{background:var(--grad-hover);text-decoration:none}
 .btn.ghost,button.ghost{background:var(--surface);color:var(--ink-2);border-color:var(--input-line)}
 .btn.ghost:hover,button.ghost:hover{background:var(--paper);border-color:var(--faint);color:var(--ink)}
 button.link-danger{background:none;border:0;box-shadow:none;color:var(--bad);padding:0;font-weight:500;font-size:14px}
@@ -822,7 +826,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .user-menu{position:relative}
 .user-btn{display:flex;align-items:center;gap:9px;background:none;border:1px solid transparent;box-shadow:none;color:var(--ink-2);padding:4px 8px 4px 4px;font-weight:500}
 .user-btn:hover{background:var(--line-2);border-color:transparent}
-.user-btn b{width:32px;height:32px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:13px;text-transform:uppercase}
+.user-btn b{width:32px;height:32px;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;font-size:13px;text-transform:uppercase}
 .user-btn svg{width:15px;height:15px;stroke:var(--mute);fill:none;stroke-width:2}
 .menu-pop{position:absolute;right:0;top:calc(100% + 6px);min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.12);padding:6px;display:none}
 .menu-pop.open{display:block}
@@ -914,7 +918,7 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;background:var(--surface)}
 .seg a{padding:5px 10px;border-radius:7px;font-size:13px;font-weight:600;color:var(--mute);text-decoration:none;line-height:1.3}
 .seg a:hover{color:var(--ink);text-decoration:none}
-.seg a.on{background:var(--primary);color:#fff}
+.seg a.on{background:var(--grad);color:#fff}
 .auth{position:relative}
 .auth-tools{position:absolute;top:16px;right:16px;display:flex;gap:8px;align-items:center}
 @media (max-width:560px){.seg a{padding:5px 8px}}

@@ -6,37 +6,44 @@ Receives RFID scans from:
   * Arduino UNO over USB serial (line "UID:31C1BA75\\n", reply "RESULT|line1|line2\\n")
   * ESP32 over Wi-Fi (POST /api/scan, form fields uid + device, header X-API-Key)
 
-Records attendance in SQLite, sends Telegram notifications, and serves a
-password-protected web dashboard.
+Records attendance, sends Telegram notifications, and serves a web dashboard.
 
-Run:  python app.py
+Configuration
+-------------
+The ONLY environment variable is DATABASE_URL (Postgres / Neon). When it is
+empty a local SQLite file is used. Everything else - school name, Telegram,
+rules, device API key, admin accounts - lives in the database and is edited
+on the dashboard's Settings page. On first visit you create the admin account.
+
+Run locally:  python app.py
 """
 
 import csv
-import hashlib
 import hmac
 import html
 import io
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from zoneinfo import ZoneInfo
 
 import requests
-from flask import (Flask, Response, flash, jsonify, redirect, render_template,
+from flask import (Flask, Response, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from jinja2 import DictLoader
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 # ---------------------------------------------------------------------------
-# Configuration (.env file + environment variables)
+# Environment: only DATABASE_URL (optionally from a local .env file)
 # ---------------------------------------------------------------------------
 def load_dotenv(path):
     """Minimal .env loader. Real environment variables take priority."""
@@ -56,63 +63,27 @@ def load_dotenv(path):
 
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-
-def env(name, default=""):
-    return os.environ.get(name, default).strip()
-
-
-def env_int(name, default):
-    try:
-        return int(env(name, str(default)))
-    except ValueError:
-        return default
-
-
-SCHOOL_NAME = env("SCHOOL_NAME", "My School")
-TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
-TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID")
-ADMIN_PASSWORD = env("ADMIN_PASSWORD", "admin123")
-DEVICE_API_KEY = env("DEVICE_API_KEY", "change-me")
-TIMEZONE = env("TIMEZONE", "Asia/Phnom_Penh")
-LATE_AFTER = env("LATE_AFTER", "07:30")
-CHECKOUT_AFTER_MINUTES = env_int("CHECKOUT_AFTER_MINUTES", 60)
-SCAN_COOLDOWN_SECONDS = env_int("SCAN_COOLDOWN_SECONDS", 10)
-SERIAL_PORT = env("SERIAL_PORT")
-SERIAL_BAUD = env_int("SERIAL_BAUD", 9600)
-PORT = env_int("PORT", 5000)
-TELEGRAM_MAX_WAIT = float(env("TELEGRAM_MAX_WAIT", "3") or 3)
-ON_VERCEL = bool(os.environ.get("VERCEL"))
-# Neon (via the Vercel Marketplace) sets DATABASE_URL. Empty = local SQLite file.
-DATABASE_URL = env("DATABASE_URL") or env("POSTGRES_URL")
+DATABASE_URL = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
 USE_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
-DB_PATH = env("DB_PATH", "/tmp/attendance.db" if ON_VERCEL else os.path.join(BASE_DIR, "attendance.db"))
-# Sessions must survive across serverless instances, so never use a random key
-# there. Set SECRET_KEY; otherwise derive a stable one from the other secrets.
-SECRET_KEY = env("SECRET_KEY") or hashlib.sha256(
-    f"attendance|{ADMIN_PASSWORD}|{DEVICE_API_KEY}".encode()).hexdigest()
-
-try:
-    TZ = ZoneInfo(TIMEZONE)
-except Exception:  # unknown zone or missing tzdata
-    print(f"[config] Unknown TIMEZONE '{TIMEZONE}', falling back to UTC+7")
-    from datetime import timezone
-    TZ = timezone(timedelta(hours=7))
-
-try:
-    _h, _m = LATE_AFTER.split(":")
-    LATE_AFTER_HM = f"{int(_h):02d}:{int(_m):02d}"
-except ValueError:
-    LATE_AFTER_HM = "07:30"
-
-
-def now():
-    return datetime.now(TZ)
+ON_VERCEL = bool(os.environ.get("VERCEL"))  # set by the Vercel platform itself
+# Not user configuration: SQLite path for local runs and tests.
+DB_PATH = os.environ.get("DB_PATH") or ("/tmp/attendance.db" if ON_VERCEL else os.path.join(BASE_DIR, "attendance.db"))
 
 
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
 SCHEMA_SQLITE = """
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admins (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS students (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     uid            TEXT NOT NULL UNIQUE,
@@ -142,10 +113,8 @@ CREATE INDEX IF NOT EXISTS idx_scans_uid_ts ON scans(uid, ts);
 CREATE INDEX IF NOT EXISTS idx_scans_ts ON scans(ts);
 CREATE INDEX IF NOT EXISTS idx_attendance_day ON attendance(day);
 """
-
-# Same schema for Postgres (Neon). Dates/times stay TEXT so both backends behave identically.
-SCHEMA_PG = (SCHEMA_SQLITE
-             .replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY"))
+# Same schema for Postgres. Dates/times stay TEXT so both backends behave identically.
+SCHEMA_PG = SCHEMA_SQLITE.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
 
 if USE_PG:
     import psycopg
@@ -166,6 +135,11 @@ class Conn:
             sql = sql.replace("?", "%s")
         return self.raw.execute(sql, params)
 
+    def lock(self, key):
+        """Serialize work on `key` across serverless instances (Postgres only)."""
+        if USE_PG:
+            self.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))
+
 
 @contextmanager
 def db():
@@ -182,20 +156,113 @@ def db():
         raw.commit()
     except Exception:
         raw.rollback()
-        raw.close()
         raise
-    raw.close()
+    finally:
+        raw.close()
 
 
-def init_db():
-    with db() as conn:
-        if USE_PG:
-            conn.raw.execute("SELECT pg_advisory_xact_lock(424242)")  # avoid concurrent DDL on cold starts
-            for stmt in SCHEMA_PG.split(";"):
-                if stmt.strip():
-                    conn.raw.execute(stmt)
-        else:
-            conn.raw.executescript(SCHEMA_SQLITE)
+# ---------------------------------------------------------------------------
+# Settings (stored in the `settings` table)
+# ---------------------------------------------------------------------------
+DEFAULTS = {
+    "school_name": "My School",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "timezone": "Asia/Phnom_Penh",
+    "late_after": "07:30",
+    "checkout_after_minutes": "60",
+    "scan_cooldown_seconds": "10",
+    "telegram_max_wait": "3",
+    "serial_port": "",      # local server only (Arduino UNO over USB)
+    "serial_baud": "9600",
+}
+GENERATED = {  # created once with random values
+    "secret_key": lambda: secrets.token_hex(32),
+    "device_api_key": lambda: secrets.token_urlsafe(18),
+}
+
+
+class Settings(dict):
+    def int(self, key):
+        try:
+            return int(self.get(key) or DEFAULTS.get(key, 0))
+        except ValueError:
+            return int(DEFAULTS.get(key, 0))
+
+    def float(self, key):
+        try:
+            return float(self.get(key) or DEFAULTS.get(key, 0))
+        except ValueError:
+            return float(DEFAULTS.get(key, 0))
+
+    @property
+    def tz(self):
+        try:
+            return ZoneInfo(self.get("timezone") or "Asia/Phnom_Penh")
+        except Exception:
+            return timezone(timedelta(hours=7))
+
+    @property
+    def late_after(self):
+        try:
+            h, m = (self.get("late_after") or "07:30").split(":")
+            return f"{int(h):02d}:{int(m):02d}"
+        except ValueError:
+            return "07:30"
+
+    def now(self):
+        return datetime.now(self.tz)
+
+
+def load_settings(conn):
+    cfg = Settings(DEFAULTS)
+    for r in conn.execute("SELECT key, value FROM settings").fetchall():
+        cfg[r["key"]] = r["value"]
+    return cfg
+
+
+def save_settings(conn, values):
+    for k, v in values.items():
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, str(v)))
+
+
+_db_ready = False
+_db_ready_lock = threading.Lock()
+_secret_key = None
+
+
+def ensure_db():
+    """Create tables and generated secrets once per process."""
+    global _db_ready, _secret_key
+    if _db_ready:
+        return
+    with _db_ready_lock:
+        if _db_ready:
+            return
+        with db() as conn:
+            if USE_PG:
+                conn.lock("schema-init")  # avoid concurrent DDL on parallel cold starts
+                for stmt in SCHEMA_PG.split(";"):
+                    if stmt.strip():
+                        conn.raw.execute(stmt)
+            else:
+                conn.raw.executescript(SCHEMA_SQLITE)
+            for key, make in GENERATED.items():
+                # DO NOTHING keeps the first value if two instances race
+                conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                             "ON CONFLICT(key) DO NOTHING", (key, make()))
+            _secret_key = conn.execute("SELECT value FROM settings WHERE key = 'secret_key'").fetchone()["value"]
+        _db_ready = True
+
+
+def get_cfg():
+    """Settings for the current request (loaded once per request)."""
+    if "cfg" not in g:
+        ensure_db()
+        with db() as conn:
+            g.cfg = load_settings(conn)
+    return g.cfg
 
 
 # ---------------------------------------------------------------------------
@@ -222,68 +289,74 @@ def fmt_reply(result, line1, line2=""):
 
 
 # ---------------------------------------------------------------------------
-# Telegram (never blocks the scan, never crashes)
+# Telegram (never blocks the scan for long, never crashes)
 # ---------------------------------------------------------------------------
-def _telegram_send_one(chat_id, text, timeout):
+def telegram_post(token, chat_id, text, timeout=10):
+    return requests.post(f"https://api.telegram.org/bot{token}/sendMessage", data={
+        "chat_id": chat_id, "text": text,
+        "parse_mode": "HTML", "disable_web_page_preview": "true",
+    }, timeout=timeout)
+
+
+def _telegram_send_one(token, chat_id, text, timeout):
     try:
-        r = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", data={
-            "chat_id": chat_id, "text": text,
-            "parse_mode": "HTML", "disable_web_page_preview": "true",
-        }, timeout=timeout)
+        r = telegram_post(token, chat_id, text, timeout)
         if r.status_code != 200:
             print(f"[telegram] {chat_id}: HTTP {r.status_code} {r.text[:200]}")
     except Exception as e:
         print(f"[telegram] {chat_id}: {e}")
 
 
-def telegram_notify(text, parent_chat_id=None, teacher=True):
+def telegram_notify(cfg, text, parent_chat_id=None, teacher=True):
     """Fire-and-forget. Never raises.
 
     Local server: pure background threads, the scan reply is never delayed.
-    Vercel: there is no long-lived process, and threads may be frozen once the
-    response is sent, so we send in parallel threads and wait at most
-    TELEGRAM_MAX_WAIT seconds before replying (usually ~0.3 s).
+    Vercel: there is no long-lived process and threads may be frozen once the
+    response is sent, so we send in parallel and wait at most
+    `telegram_max_wait` seconds before replying (usually ~0.3 s).
     """
-    if not TELEGRAM_BOT_TOKEN:
+    token = cfg.get("telegram_bot_token", "").strip()
+    if not token:
         return
     chat_ids = []
-    if teacher and TELEGRAM_CHAT_ID:
-        chat_ids.append(TELEGRAM_CHAT_ID)
+    teacher_id = cfg.get("telegram_chat_id", "").strip()
+    if teacher and teacher_id:
+        chat_ids.append(teacher_id)
     if parent_chat_id and parent_chat_id.strip() and parent_chat_id.strip() not in chat_ids:
         chat_ids.append(parent_chat_id.strip())
     threads = [threading.Thread(target=_telegram_send_one, daemon=True,
-                                args=(cid, text, (2, 3) if ON_VERCEL else 10)) for cid in chat_ids]
+                                args=(token, cid, text, (2, 3) if ON_VERCEL else 10)) for cid in chat_ids]
     for t in threads:
         t.start()
     if ON_VERCEL:
-        deadline = time.monotonic() + TELEGRAM_MAX_WAIT
+        deadline = time.monotonic() + cfg.float("telegram_max_wait")
         for t in threads:
             t.join(max(0.0, deadline - time.monotonic()))
 
 
-def msg_check_in(st, day, t, late):
+def msg_check_in(cfg, st, day, t, late):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
     status = "⚠️ <b>LATE</b>" if late else "🟢 On time"
-    return (f"✅ <b>Check-in</b> — {e(SCHOOL_NAME)}\n"
+    return (f"✅ <b>Check-in</b> — {e(cfg['school_name'])}\n"
             f"👤 {e(st['name'])}{code}\n"
             f"🏫 Class: {e(st['class_name'] or '-')}\n"
             f"🕒 {day} {t}\n"
             f"{status}")
 
 
-def msg_check_out(st, day, t, check_in):
+def msg_check_out(cfg, st, day, t, check_in):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
-    return (f"🏠 <b>Check-out</b> — {e(SCHOOL_NAME)}\n"
+    return (f"🏠 <b>Check-out</b> — {e(cfg['school_name'])}\n"
             f"👤 {e(st['name'])}{code}\n"
             f"🏫 Class: {e(st['class_name'] or '-')}\n"
             f"🕒 {day} {t}\n"
             f"Arrived at {check_in}")
 
 
-def msg_unknown(uid, day, t):
-    return (f"🚫 <b>Unknown card scanned</b> — {html.escape(SCHOOL_NAME)}\n"
+def msg_unknown(cfg, uid, day, t):
+    return (f"🚫 <b>Unknown card scanned</b> — {html.escape(cfg['school_name'])}\n"
             f"UID: <code>{html.escape(uid)}</code>\n"
             f"🕒 {day} {t}")
 
@@ -299,24 +372,21 @@ def process_scan(raw_uid, source="unknown"):
     uid = normalize_uid(raw_uid)
     if not uid:
         return fmt_reply("DENY", "Invalid card", "")
+    ensure_db()
 
     with scan_lock:
-        ts = now()
-        day = ts.strftime("%Y-%m-%d")
-        hm = ts.strftime("%H:%M")
-        hms = ts.strftime("%H:%M:%S")
-        notify = None  # (text, parent_chat_id, teacher)
-
+        notify = None  # (text, parent_chat_id)
         with db() as conn:
-            if USE_PG:
-                # Serverless: several instances may handle scans at once.
-                # Serialize per card UID for the duration of this transaction.
-                conn.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (uid,))
-            st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
+            # Serverless: several instances may handle scans at once.
+            conn.lock("scan:" + uid)
+            cfg = load_settings(conn)
+            ts = cfg.now()
+            day, hm, hms = ts.strftime("%Y-%m-%d"), ts.strftime("%H:%M"), ts.strftime("%H:%M:%S")
 
+            st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
             if st is None:
                 result, reply = "DENY", fmt_reply("DENY", "Unknown card", uid)
-                notify = (msg_unknown(uid, day, hms), None, True)
+                notify = (msg_unknown(cfg, uid, day, hms), None)
             else:
                 name = lcd_name(st["name"])
                 last = conn.execute(
@@ -326,36 +396,34 @@ def process_scan(raw_uid, source="unknown"):
                 if last:
                     try:
                         age = (ts - datetime.fromisoformat(last["ts"])).total_seconds()
-                        recent = 0 <= age < SCAN_COOLDOWN_SECONDS
+                        recent = 0 <= age < cfg.int("scan_cooldown_seconds")
                     except ValueError:
                         pass
 
-                att = conn.execute(
-                    "SELECT * FROM attendance WHERE student_id = ? AND day = ?",
-                    (st["id"], day)).fetchone()
+                att = conn.execute("SELECT * FROM attendance WHERE student_id = ? AND day = ?",
+                                   (st["id"], day)).fetchone()
 
                 if recent:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Already scanned")
                 elif att is None or not att["check_in"]:
-                    late = hm > LATE_AFTER_HM
-                    status = "Late" if late else "Present"
+                    late = hm > cfg.late_after
                     conn.execute(
                         "INSERT INTO attendance (student_id, day, check_in, status) "
                         "VALUES (?, ?, ?, ?) ON CONFLICT(student_id, day) DO UPDATE "
                         "SET check_in = excluded.check_in, status = excluded.status",
-                        (st["id"], day, hms, status))
+                        (st["id"], day, hms, "Late" if late else "Present"))
                     result = "IN"
                     reply = fmt_reply("IN", f"Hi {name}", f"IN {hm} {'LATE' if late else 'OK'}")
-                    notify = (msg_check_in(st, day, hms, late), st["parent_chat_id"], True)
+                    notify = (msg_check_in(cfg, st, day, hms, late), st["parent_chat_id"])
                 elif att["check_out"]:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Done for today")
                 else:
-                    cin = datetime.combine(ts.date(), datetime.strptime(att["check_in"], "%H:%M:%S").time(), TZ)
-                    if ts - cin >= timedelta(minutes=CHECKOUT_AFTER_MINUTES):
+                    cin = datetime.combine(ts.date(), datetime.strptime(att["check_in"], "%H:%M:%S").time(), ts.tzinfo)
+                    if ts - cin >= timedelta(minutes=cfg.int("checkout_after_minutes")):
                         conn.execute("UPDATE attendance SET check_out = ? WHERE id = ?", (hms, att["id"]))
                         result = "OUT"
                         reply = fmt_reply("OUT", f"Bye {name}", f"OUT {hm}")
-                        notify = (msg_check_out(st, day, hms, att["check_in"][:5]), st["parent_chat_id"], True)
+                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["parent_chat_id"])
                     else:
                         result = "INFO"
                         reply = fmt_reply("INFO", f"Hi {name}", f"Already IN {att['check_in'][:5]}")
@@ -364,18 +432,18 @@ def process_scan(raw_uid, source="unknown"):
                          (uid, ts.isoformat(timespec="seconds"), result, source))
 
     if notify:
-        telegram_notify(*notify)
+        telegram_notify(cfg, *notify)
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}")
     return reply
 
 
 # ---------------------------------------------------------------------------
-# Serial bridge for Arduino UNO
+# Serial bridge for Arduino UNO (local server only)
 # ---------------------------------------------------------------------------
-serial_status = {"enabled": bool(SERIAL_PORT), "connected": False, "error": ""}
+serial_status = {"enabled": False, "port": "", "connected": False, "error": ""}
 
 
-def serial_worker():
+def serial_worker(port, baud):
     try:
         import serial  # pyserial
     except ImportError:
@@ -385,12 +453,12 @@ def serial_worker():
 
     while True:
         try:
-            print(f"[serial] opening {SERIAL_PORT} @ {SERIAL_BAUD}")
-            with serial.Serial(SERIAL_PORT, SERIAL_BAUD, timeout=1) as ser:
+            print(f"[serial] opening {port} @ {baud}")
+            with serial.Serial(port, baud, timeout=1) as ser:
                 serial_status.update(connected=True, error="")
                 time.sleep(2)  # UNO resets when the port opens
                 ser.reset_input_buffer()
-                print(f"[serial] connected to {SERIAL_PORT}")
+                print(f"[serial] connected to {port}")
                 while True:
                     line = ser.readline().decode("ascii", errors="ignore").strip()
                     if not line.startswith("UID:"):
@@ -432,6 +500,7 @@ h1{font-size:20px;margin:4px 0 14px} h2{font-size:16px;margin:0 0 10px}
 .stat .n{font-size:28px;font-weight:600;line-height:1.1} .stat .l{color:var(--mute);font-size:13px}
 .stat.ok .n{color:var(--ok)} .stat.late .n{color:var(--late)} .stat.bad .n{color:var(--bad)}
 .grid2{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .tw{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -443,8 +512,10 @@ td.name{white-space:normal}
 .p-Absent,.p-DENY{background:var(--badbg);color:var(--bad)}
 .p-INFO{background:var(--infobg);color:var(--info)}
 form.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+form.stack .fld{margin-bottom:10px}
 label{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
 input,select{font:inherit;padding:7px 9px;border:1px solid #cbd0d8;border-radius:7px;background:#fff;width:100%}
+input[type=checkbox]{width:auto}
 .f{flex:1 1 160px}
 button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;border:1px solid var(--pri);background:var(--pri);color:#fff;display:inline-block}
 .btn.sec,button.sec{background:#fff;color:var(--pri)} button.danger{background:#fff;color:var(--bad);border-color:var(--bad);padding:3px 10px;font-size:13px}
@@ -454,16 +525,18 @@ button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;borde
 .chip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;padding:3px 10px;border-radius:99px;border:1px dashed var(--bad);color:var(--bad);background:#fff;cursor:pointer}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
 .mute{color:var(--mute);font-size:13px}
+.hint{color:var(--mute);font-size:12px;margin-top:3px}
 .log td{padding:5px 6px;font-size:13px}
-@media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}
+@media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.grid2,.cols2{grid-template-columns:1fr}}
 </style></head><body>
-{% if session.get('admin') %}
+{% if g.get('admin') %}
 <header><div class="in"><b>📇 {{ school }}</b>
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}">Today</a>
 <a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
 <a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}">History</a>
 <a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}">Export</a>
-<a href="{{ url_for('logout') }}">Logout</a></div></header>
+<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}">Settings</a>
+<a href="{{ url_for('logout') }}">Logout ({{ g.admin.username }})</a></div></header>
 {% endif %}
 <main>
 {% if db_warning %}<div class="flash error">⚠️ {{ db_warning }}</div>{% endif %}
@@ -471,12 +544,24 @@ button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;borde
 {% block body %}{% endblock %}
 </main></body></html>""",
 
+"setup.html": """{% extends 'base.html' %}{% block title %}Setup{% endblock %}{% block body %}
+<div class="card" style="max-width:420px;margin:40px auto">
+<h1>📇 Welcome!</h1><p class="mute">Create the administrator account for the attendance dashboard.
+This page is shown only once, until the first admin exists.</p>
+<form method="post" class="stack">
+<div class="fld"><label>School name</label><input name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="fld"><label>Admin username</label><input name="username" required autocomplete="username" value="admin"></div>
+<div class="fld"><label>Password (min. 8 characters)</label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div>
+<div class="fld"><label>Repeat password</label><input type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
+<button style="width:100%">Create admin &amp; continue</button></form></div>{% endblock %}""",
+
 "login.html": """{% extends 'base.html' %}{% block title %}Login{% endblock %}{% block body %}
 <div class="card" style="max-width:360px;margin:60px auto">
 <h1>📇 {{ school }}</h1><p class="mute">Attendance dashboard</p>
-<form method="post"><label>Admin password</label>
-<input type="password" name="password" autofocus required>
-<p><button style="width:100%">Log in</button></p></form></div>{% endblock %}""",
+<form method="post" class="stack">
+<div class="fld"><label>Username</label><input name="username" required autofocus autocomplete="username"></div>
+<div class="fld"><label>Password</label><input type="password" name="password" required autocomplete="current-password"></div>
+<button style="width:100%">Log in</button></form></div>{% endblock %}""",
 
 "report.html": """<div class="stats">
 <div class="stat"><div class="n">{{ counts.total }}</div><div class="l">Students</div></div>
@@ -501,8 +586,8 @@ button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;borde
 {% if last_reply %}<p class="mono mute" style="margin:8px 0 0">→ {{ last_reply }}</p>{% endif %}</div>
 <div class="card"><h2>Telegram</h2>
 <form method="post" action="{{ url_for('test_telegram') }}"><button class="sec">Send test message</button></form>
-<p class="mute" style="margin:8px 0 0">{{ 'Bot token set' if tg_ok else 'TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set in .env' }}.
-Serial: {{ serial_text }}</p></div>
+<p class="mute" style="margin:8px 0 0">{% if tg_ok %}Bot configured.{% else %}Not configured — add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
+{% if serial_text %}<br>Serial: {{ serial_text }}{% endif %}</p></div>
 <div class="card"><h2>Live scan log <span class="mute" id="upd"></span></h2>
 <div class="tw"><table class="log" id="log"><tr><td class="mute">Loading…</td></tr></table></div></div>
 </div></div>
@@ -518,7 +603,7 @@ async function refresh(){
        <td>${s.name ? esc(s.name) : `<span class="mono">${esc(s.uid)}</span>`}
        ${s.registered ? '' : `<br><a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register this card →</a>`}</td>
        <td class="mute">${esc(s.source)}</td></tr>`).join('') : '<tr><td class="mute">No scans yet today.</td></tr>';
-    document.getElementById('upd').textContent = '· ' + new Date().toLocaleTimeString();
+    document.getElementById('upd').textContent = '· updated ' + new Date().toLocaleTimeString();
   }catch(e){ document.getElementById('upd').textContent = '· offline'; }
 }
 refresh(); setInterval(refresh, 8000);
@@ -565,19 +650,109 @@ refresh(); setInterval(refresh, 8000);
 <button>Download CSV</button></form>
 <p class="mute">UTF-8 with BOM — opens directly in Excel with Khmer names intact. Absent students are included for each day.</p></div>
 {% endblock %}""",
+
+"settings.html": """{% extends 'base.html' %}{% block title %}Settings{% endblock %}{% block body %}
+<h1>Settings</h1>
+<div class="cols2">
+<div>
+<div class="card"><h2>School &amp; rules</h2>
+<form method="post" action="{{ url_for('save_general') }}" class="stack">
+<div class="fld"><label>School name</label><input name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="fld"><label>Time zone</label><input name="timezone" required value="{{ cfg.timezone }}"><div class="hint">IANA name, e.g. Asia/Phnom_Penh</div></div>
+<div class="fld"><label>Late after (HH:MM)</label><input name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"></div>
+<div class="fld"><label>Minimum minutes before check-out</label><input type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"></div>
+<div class="fld"><label>Ignore repeat taps within (seconds)</label><input type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"></div>
+<button>Save</button></form></div>
+
+<div class="card"><h2>Telegram</h2>
+<form method="post" action="{{ url_for('save_telegram') }}" class="stack">
+<div class="fld"><label>Bot token</label><input type="password" name="telegram_bot_token" autocomplete="off"
+ placeholder="{{ 'Saved (…' ~ cfg.telegram_bot_token[-4:] ~ ') — leave empty to keep' if cfg.telegram_bot_token else '123456789:AAH…' }}">
+<div class="hint">From @BotFather. {% if cfg.telegram_bot_token %}<label style="display:inline"><input type="checkbox" name="clear_token" value="1"> remove saved token</label>{% endif %}</div></div>
+<div class="fld"><label>Teacher / class group chat ID</label><input name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<button>Save</button></form>
+<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:8px"><button class="sec">Send test message</button></form></div>
+</div>
+
+<div>
+<div class="card"><h2>Device API key</h2>
+<p class="mute" style="margin-top:0">Put this in <span class="mono">API_KEY</span> in the ESP32 sketch, and use it with <span class="mono">bridge.py --key</span> for the Arduino UNO.</p>
+<form method="post" action="{{ url_for('save_device_key') }}" class="stack">
+<div class="fld"><input id="apikey" name="device_api_key" class="mono" required minlength="8" value="{{ cfg.device_api_key }}"></div>
+<button type="button" class="sec" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">Generate new</button>
+<button onclick="return confirm('Devices using the old key will stop working until you update them. Save?')">Save</button></form></div>
+
+<div class="card"><h2>Admin accounts</h2>
+<div class="tw"><table><tr><th>Username</th><th>Created</th><th></th></tr>
+{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">(you)</span>{% endif %}</td><td class="mute">{{ a.created_at[:10] }}</td>
+<td>{% if a.id != g.admin.id %}<form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" onsubmit="return confirm('Delete admin {{ a.username|e }}?')"><button class="danger">Delete</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+<h2 style="margin-top:14px">Add admin</h2>
+<form method="post" action="{{ url_for('add_admin') }}" class="row">
+<div class="f"><input name="username" placeholder="username" required autocomplete="off"></div>
+<div class="f"><input type="password" name="password" placeholder="password (min. 8)" required minlength="8" autocomplete="new-password"></div>
+<button>Add</button></form>
+<h2 style="margin-top:14px">Change my password</h2>
+<form method="post" action="{{ url_for('change_password') }}" class="stack">
+<div class="fld"><input type="password" name="current" placeholder="current password" required autocomplete="current-password"></div>
+<div class="fld"><input type="password" name="new" placeholder="new password (min. 8)" required minlength="8" autocomplete="new-password"></div>
+<button>Change password</button></form></div>
+
+{% if not on_vercel %}<div class="card"><h2>Arduino UNO (local server only)</h2>
+<form method="post" action="{{ url_for('save_serial') }}" class="stack">
+<div class="fld"><label>Serial port</label><input name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3 or /dev/ttyUSB0 (empty = off)"></div>
+<div class="fld"><label>Baud</label><input type="number" name="serial_baud" value="{{ cfg.serial_baud }}"></div>
+<button>Save</button><div class="hint">Restart <span class="mono">python app.py</span> to apply.</div></form></div>{% endif %}
+</div></div>{% endblock %}""",
 }
 
 
 # ---------------------------------------------------------------------------
 # Flask app
 # ---------------------------------------------------------------------------
-app = Flask(__name__)
-app.secret_key = SECRET_KEY
+class AttendanceApp(Flask):
+    """secret_key comes from the database (generated on first start), so
+    sessions work across all serverless instances with no env variable."""
+
+    @property
+    def secret_key(self):
+        ensure_db()
+        return _secret_key
+
+    @secret_key.setter
+    def secret_key(self, value):
+        pass
+
+
+app = AttendanceApp(__name__)
 app.jinja_loader = DictLoader(TEMPLATES)
+app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SECURE=ON_VERCEL)
+
 try:
-    init_db()
-except Exception as e:  # e.g. Neon unreachable at cold start; retried on next import
+    ensure_db()
+except Exception as e:  # e.g. database unreachable; retried on first request
     print(f"[db] init failed: {e}")
+
+PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static"}
+
+
+@app.before_request
+def load_user():
+    g.admin = None
+    if request.endpoint in ("api_scan", "api_ping"):
+        return  # devices: no session / settings needed here
+    cfg = get_cfg()
+    with db() as conn:
+        has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None
+        if session.get("admin_id"):
+            g.admin = conn.execute("SELECT id, username FROM admins WHERE id = ?",
+                                   (session["admin_id"],)).fetchone()
+    if not has_admin and request.endpoint != "setup":
+        return redirect(url_for("setup"))
+    if g.admin is None and request.endpoint not in PUBLIC_ENDPOINTS:
+        session.pop("admin_id", None)
+        return redirect(url_for("login", next=request.path))
 
 
 @app.context_processor
@@ -585,24 +760,16 @@ def inject_globals():
     warn = ""
     if ON_VERCEL and not USE_PG:
         warn = ("DATABASE_URL is not set: data is stored in a temporary file and WILL BE LOST. "
-                "Connect a Neon database in Vercel → Storage.")
-    return {"school": SCHOOL_NAME, "db_warning": warn}
-
-
-def login_required(fn):
-    @wraps(fn)
-    def wrapper(*a, **kw):
-        if not session.get("admin"):
-            return redirect(url_for("login", next=request.path))
-        return fn(*a, **kw)
-    return wrapper
+                "Connect a Neon database in Vercel → Storage, then redeploy.")
+    cfg = g.get("cfg") or Settings(DEFAULTS)
+    return {"school": cfg.get("school_name"), "db_warning": warn, "cfg": cfg, "on_vercel": ON_VERCEL}
 
 
 def parse_day(s, default=None):
     try:
         return date.fromisoformat(s).isoformat()
     except (TypeError, ValueError):
-        return default or now().date().isoformat()
+        return default or get_cfg().now().date().isoformat()
 
 
 def day_report(day):
@@ -619,15 +786,52 @@ def day_report(day):
     return rows, counts
 
 
-# ----- auth -----
+def safe_next(nxt):
+    return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else url_for("today")
+
+
+# ----- first-run setup / auth -----
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+            return redirect(url_for("login"))
+    if request.method == "POST":
+        f = request.form
+        username = (f.get("username") or "").strip()
+        pw = f.get("password") or ""
+        if not username or len(pw) < 8:
+            flash("Username is required and the password must be at least 8 characters.", "error")
+        elif pw != f.get("password2"):
+            flash("Passwords do not match.", "error")
+        else:
+            with db() as conn:
+                conn.lock("admin-setup")
+                if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+                    return redirect(url_for("login"))  # someone finished setup first
+                conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
+                             (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
+                save_settings(conn, {"school_name": (f.get("school_name") or "").strip() or "My School"})
+                aid = conn.execute("SELECT id FROM admins WHERE username = ?", (username,)).fetchone()["id"]
+            session.clear()
+            session["admin_id"] = aid
+            flash("Admin account created. Next: add Telegram details and copy the device API key.", "ok")
+            return redirect(url_for("settings"))
+    return render_template("setup.html")
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        if hmac.compare_digest(request.form.get("password", ""), ADMIN_PASSWORD):
-            session["admin"] = True
-            nxt = request.args.get("next", "")
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("today"))
-        flash("Wrong password", "error")
+        username = (request.form.get("username") or "").strip()
+        with db() as conn:
+            a = conn.execute("SELECT id, password_hash FROM admins WHERE username = ?", (username,)).fetchone()
+        if a and check_password_hash(a["password_hash"], request.form.get("password") or ""):
+            session.clear()
+            session["admin_id"] = a["id"]
+            return redirect(safe_next(request.args.get("next")))
+        time.sleep(0.5)  # slow down guessing
+        flash("Wrong username or password.", "error")
     return render_template("login.html")
 
 
@@ -639,23 +843,22 @@ def logout():
 
 # ----- dashboard -----
 @app.route("/")
-@login_required
 def today():
-    day = now().date().isoformat()
+    cfg = get_cfg()
+    day = cfg.now().date().isoformat()
     rows, counts = day_report(day)
+    serial_text = ""
     if serial_status["enabled"]:
-        serial_text = f"{SERIAL_PORT} " + ("connected" if serial_status["connected"] else f"not connected ({serial_status['error'] or 'waiting'})")
-    else:
-        serial_text = "disabled"
+        serial_text = f"{serial_status['port']} " + ("connected" if serial_status["connected"]
+                                                     else f"not connected ({serial_status['error'] or 'waiting'})")
     return render_template("today.html", active="today", day=day, rows=rows, counts=counts,
-                           tg_ok=bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+                           tg_ok=bool(cfg.get("telegram_bot_token") and cfg.get("telegram_chat_id")),
                            serial_text=serial_text, last_reply=session.pop("last_reply", None))
 
 
 @app.route("/api/scans")
-@login_required
 def api_scans():
-    day = now().date().isoformat()
+    day = get_cfg().now().date().isoformat()
     with db() as conn:
         rows = conn.execute(
             "SELECT sc.uid, sc.ts, sc.result, sc.source, st.name FROM scans sc "
@@ -667,35 +870,38 @@ def api_scans():
 
 
 @app.route("/simulate", methods=["POST"])
-@login_required
 def simulate():
     session["last_reply"] = process_scan(request.form.get("uid", ""), source="web")
     return redirect(url_for("today"))
 
 
 @app.route("/test-telegram", methods=["POST"])
-@login_required
 def test_telegram():
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        flash("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env, then restart the server.", "error")
-        return redirect(url_for("today"))
+    cfg = get_cfg()
+    token, chat_id = cfg.get("telegram_bot_token"), cfg.get("telegram_chat_id")
+    back = request.referrer if request.referrer and "/settings" in request.referrer else url_for("today")
+    if not token or not chat_id:
+        flash("Add the Telegram bot token and chat ID in Settings first.", "error")
+        return redirect(url_for("settings"))
     try:
-        r = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", data={
-            "chat_id": TELEGRAM_CHAT_ID, "parse_mode": "HTML",
-            "text": f"🔔 <b>Test message</b> — {html.escape(SCHOOL_NAME)}\nAttendance bot is working! 🕒 {now():%Y-%m-%d %H:%M:%S}",
-        }, timeout=10)
+        r = telegram_post(token, chat_id,
+                          f"🔔 <b>Test message</b> — {html.escape(cfg['school_name'])}\n"
+                          f"Attendance bot is working! 🕒 {cfg.now():%Y-%m-%d %H:%M:%S}")
         if r.ok:
             flash("Test message sent ✔", "ok")
         else:
-            flash(f"Telegram error {r.status_code}: {r.json().get('description', r.text)[:200]}", "error")
+            try:
+                desc = r.json().get("description", r.text)
+            except ValueError:
+                desc = r.text
+            flash(f"Telegram error {r.status_code}: {desc[:200]}", "error")
     except Exception as e:
         flash(f"Could not reach Telegram: {e}", "error")
-    return redirect(url_for("today"))
+    return redirect(back)
 
 
 # ----- students -----
 @app.route("/students")
-@login_required
 def students():
     with db() as conn:
         rows = conn.execute("SELECT * FROM students ORDER BY class_name, name").fetchall()
@@ -703,14 +909,13 @@ def students():
             "SELECT uid, MAX(ts) AS last FROM scans WHERE uid NOT IN (SELECT uid FROM students) "
             "GROUP BY uid ORDER BY last DESC LIMIT 12").fetchall()
         edit = None
-        if request.args.get("edit"):
-            edit = conn.execute("SELECT * FROM students WHERE id = ?", (request.args["edit"],)).fetchone()
+        if (request.args.get("edit") or "").isdigit():
+            edit = conn.execute("SELECT * FROM students WHERE id = ?", (int(request.args["edit"]),)).fetchone()
     return render_template("students.html", active="students", rows=rows, edit=edit,
                            unknown=unknown, prefill=normalize_uid(request.args.get("uid", "")))
 
 
 @app.route("/students/save", methods=["POST"])
-@login_required
 def save_student():
     f = request.form
     uid = normalize_uid(f.get("uid"))
@@ -722,14 +927,14 @@ def save_student():
             (f.get("class_name") or "").strip(), (f.get("parent_chat_id") or "").strip())
     try:
         with db() as conn:
-            if f.get("id"):
+            if (f.get("id") or "").isdigit():
                 conn.execute("UPDATE students SET uid=?, student_code=?, name=?, class_name=?, "
-                             "parent_chat_id=? WHERE id=?", vals + (f["id"],))
+                             "parent_chat_id=? WHERE id=?", vals + (int(f["id"]),))
                 flash(f"Updated {name}.", "ok")
             else:
                 conn.execute("INSERT INTO students (uid, student_code, name, class_name, parent_chat_id, "
                              "created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                             vals + (now().isoformat(timespec="seconds"),))
+                             vals + (get_cfg().now().isoformat(timespec="seconds"),))
                 flash(f"Registered {name} ({uid}).", "ok")
     except IntegrityErrors:
         flash(f"Card {uid} is already registered to another student.", "error")
@@ -737,7 +942,6 @@ def save_student():
 
 
 @app.route("/students/<int:sid>/delete", methods=["POST"])
-@login_required
 def delete_student(sid):
     with db() as conn:
         conn.execute("DELETE FROM students WHERE id = ?", (sid,))
@@ -747,7 +951,6 @@ def delete_student(sid):
 
 # ----- history / export -----
 @app.route("/history")
-@login_required
 def history():
     day = parse_day(request.args.get("date"))
     rows, counts = day_report(day)
@@ -755,15 +958,13 @@ def history():
 
 
 @app.route("/export")
-@login_required
 def export():
-    today_ = now().date()
+    today_ = get_cfg().now().date()
     return render_template("export.html", active="export",
                            start=today_.replace(day=1).isoformat(), end=today_.isoformat())
 
 
 @app.route("/export.csv")
-@login_required
 def export_csv():
     end = date.fromisoformat(parse_day(request.args.get("end")))
     start = date.fromisoformat(parse_day(request.args.get("start"), end.isoformat()))
@@ -776,7 +977,7 @@ def export_csv():
         studs = conn.execute("SELECT * FROM students ORDER BY class_name, name").fetchall()
         att = {(r["student_id"], r["day"]): r for r in conn.execute(
             "SELECT * FROM attendance WHERE day BETWEEN ? AND ?",
-            (start.isoformat(), end.isoformat()))}
+            (start.isoformat(), end.isoformat())).fetchall()}
 
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -787,21 +988,148 @@ def export_csv():
         for s in studs:
             a = att.get((s["id"], ds))
             w.writerow([ds, s["student_code"] or "", s["name"], s["class_name"] or "", s["uid"],
-                        a["check_in"] if a else "", a["check_out"] or "" if a else "",
+                        a["check_in"] if a else "", (a["check_out"] or "") if a else "",
                         a["status"] if a else "Absent"])
         d += timedelta(days=1)
 
     data = buf.getvalue().encode("utf-8-sig")  # BOM so Excel detects UTF-8 (Khmer)
-    fname = f"attendance_{start}_{end}.csv"
     return Response(data, mimetype="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+                    headers={"Content-Disposition": f'attachment; filename="attendance_{start}_{end}.csv"'})
 
 
-# ----- device API (ESP32) -----
+# ----- settings -----
+@app.route("/settings")
+def settings():
+    with db() as conn:
+        admins = conn.execute("SELECT id, username, created_at FROM admins ORDER BY id").fetchall()
+    return render_template("settings.html", active="settings", admins=admins)
+
+
+@app.route("/settings/general", methods=["POST"])
+def save_general():
+    f = request.form
+    try:
+        ZoneInfo(f.get("timezone", "").strip())
+    except Exception:
+        flash("Unknown time zone. Use an IANA name like Asia/Phnom_Penh.", "error")
+        return redirect(url_for("settings"))
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", (f.get("late_after") or "").strip())
+    if not m:
+        flash("Late-after time must be HH:MM, e.g. 07:30.", "error")
+        return redirect(url_for("settings"))
+    try:
+        checkout = max(0, int(f.get("checkout_after_minutes") or 0))
+        cooldown = max(0, int(f.get("scan_cooldown_seconds") or 0))
+    except ValueError:
+        flash("Minutes and seconds must be whole numbers.", "error")
+        return redirect(url_for("settings"))
+    with db() as conn:
+        save_settings(conn, {
+            "school_name": (f.get("school_name") or "").strip() or "My School",
+            "timezone": f["timezone"].strip(),
+            "late_after": f"{int(m.group(1)):02d}:{m.group(2)}",
+            "checkout_after_minutes": checkout,
+            "scan_cooldown_seconds": cooldown,
+        })
+    flash("Settings saved.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/telegram", methods=["POST"])
+def save_telegram():
+    f = request.form
+    values = {"telegram_chat_id": (f.get("telegram_chat_id") or "").strip()}
+    token = (f.get("telegram_bot_token") or "").strip()
+    if f.get("clear_token"):
+        values["telegram_bot_token"] = ""
+    elif token:
+        values["telegram_bot_token"] = token
+    with db() as conn:
+        save_settings(conn, values)
+    flash("Telegram settings saved.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/device-key", methods=["POST"])
+def save_device_key():
+    key = (request.form.get("device_api_key") or "").strip()
+    if len(key) < 8 or not re.fullmatch(r"[A-Za-z0-9_\-]+", key):
+        flash("API key must be at least 8 characters: letters, digits, - or _.", "error")
+        return redirect(url_for("settings"))
+    with db() as conn:
+        save_settings(conn, {"device_api_key": key})
+    flash("Device API key saved. Update it on your ESP32 / bridge.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/serial", methods=["POST"])
+def save_serial():
+    try:
+        baud = int(request.form.get("serial_baud") or 9600)
+    except ValueError:
+        baud = 9600
+    with db() as conn:
+        save_settings(conn, {"serial_port": (request.form.get("serial_port") or "").strip(), "serial_baud": baud})
+    flash("Serial settings saved. Restart python app.py to apply.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/admins/add", methods=["POST"])
+def add_admin():
+    username = (request.form.get("username") or "").strip()
+    pw = request.form.get("password") or ""
+    if not username or len(pw) < 8:
+        flash("Username is required and the password must be at least 8 characters.", "error")
+        return redirect(url_for("settings"))
+    try:
+        with db() as conn:
+            conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
+                         (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
+        flash(f"Admin {username} added.", "ok")
+    except IntegrityErrors:
+        flash(f"Username {username} already exists.", "error")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/admins/<int:aid>/delete", methods=["POST"])
+def delete_admin(aid):
+    if aid == g.admin["id"]:
+        flash("You can't delete your own account.", "error")
+    else:
+        with db() as conn:
+            conn.execute("DELETE FROM admins WHERE id = ?", (aid,))
+        flash("Admin deleted.", "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/password", methods=["POST"])
+def change_password():
+    new = request.form.get("new") or ""
+    with db() as conn:
+        a = conn.execute("SELECT password_hash FROM admins WHERE id = ?", (g.admin["id"],)).fetchone()
+        if not check_password_hash(a["password_hash"], request.form.get("current") or ""):
+            flash("Current password is wrong.", "error")
+        elif len(new) < 8:
+            flash("New password must be at least 8 characters.", "error")
+        else:
+            conn.execute("UPDATE admins SET password_hash = ? WHERE id = ?",
+                         (generate_password_hash(new), g.admin["id"]))
+            flash("Password changed.", "ok")
+    return redirect(url_for("settings"))
+
+
+# ----- device API (ESP32 / bridge.py) -----
+def device_key_ok():
+    ensure_db()
+    with db() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'device_api_key'").fetchone()
+    expected = row["value"] if row else ""
+    return bool(expected) and hmac.compare_digest(request.headers.get("X-API-Key", ""), expected)
+
+
 @app.route("/api/scan", methods=["POST"])
 def api_scan():
-    key = request.headers.get("X-API-Key", "")
-    if not hmac.compare_digest(key, DEVICE_API_KEY):
+    if not device_key_ok():
         return Response("DENY|Bad API key|\n", status=401, mimetype="text/plain")
     uid = request.form.get("uid") or request.args.get("uid", "")
     device = lcd_text(request.form.get("device", "") or "esp32", 32) or "esp32"
@@ -811,20 +1139,27 @@ def api_scan():
 @app.route("/api/ping")
 def api_ping():
     """Health check. With a valid X-API-Key it also touches the DB (keeps Neon warm)."""
-    if hmac.compare_digest(request.headers.get("X-API-Key", ""), DEVICE_API_KEY):
-        with db() as conn:
-            conn.execute("SELECT 1").fetchone()
+    if request.headers.get("X-API-Key"):
+        device_key_ok()
     return Response("OK\n", mimetype="text/plain")
 
 
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    print(f"== {SCHOOL_NAME} attendance server ==")
-    print(f"   DB: {'Postgres (DATABASE_URL)' if USE_PG else DB_PATH}   TZ: {TIMEZONE}   late after {LATE_AFTER_HM}")
-    print(f"   Telegram: {'on' if TELEGRAM_BOT_TOKEN else 'off (no token)'}")
-    if SERIAL_PORT:
-        threading.Thread(target=serial_worker, daemon=True).start()
+    ensure_db()
+    with db() as conn:
+        cfg = load_settings(conn)
+        has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None
+    port = int(os.environ.get("PORT") or 5000)
+    print(f"== {cfg['school_name']} attendance server ==")
+    print(f"   DB: {'Postgres (DATABASE_URL)' if USE_PG else DB_PATH}   TZ: {cfg['timezone']}   late after {cfg.late_after}")
+    print(f"   Telegram: {'on' if cfg.get('telegram_bot_token') else 'off (set it in Settings)'}")
+    if cfg.get("serial_port"):
+        serial_status.update(enabled=True, port=cfg["serial_port"])
+        threading.Thread(target=serial_worker, args=(cfg["serial_port"], cfg.int("serial_baud")),
+                         daemon=True).start()
     else:
-        print("   Serial: disabled (set SERIAL_PORT in .env for the Arduino UNO)")
-    print(f"   Dashboard: http://localhost:{PORT}  (ESP32: http://<this-PC-IP>:{PORT}/api/scan)")
-    app.run(host="0.0.0.0", port=PORT, debug=False, threaded=True)
+        print("   Serial: off (set the UNO serial port in Settings, then restart)")
+    print(f"   Dashboard: http://localhost:{port}" + ("" if has_admin else "  -> first visit creates the admin account"))
+    print(f"   Devices:   http://<this-PC-IP>:{port}/api/scan")
+    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)

@@ -18,7 +18,7 @@ You can run the same server in two ways:
 | | **Hosted (Vercel + Neon)** | **Local (`python app.py`)** |
 |---|---|---|
 | Database | Neon Postgres (`DATABASE_URL`) | SQLite file `attendance.db` |
-| Arduino UNO | via `bridge.py` on the PC | server reads `SERIAL_PORT` directly |
+| Arduino UNO | via `bridge.py` on the PC | server reads the serial port directly |
 | ESP32 | `https://your-app.vercel.app/api/scan` | `http://<PC_IP>:5000/api/scan` |
 | Dashboard | from anywhere | on the school LAN |
 
@@ -86,17 +86,18 @@ Every pin is a `#define` at the top of each `.ino`. Change them there.
 ## 2. Telegram bot setup
 
 1. In Telegram, open **@BotFather** → `/newbot` → choose a name and username. Copy the **token**
-   (looks like `123456789:AAH...`). This is `TELEGRAM_BOT_TOKEN`.
+   (looks like `123456789:AAH...`). This is the **bot token**.
 2. **Teacher / class group:** create a group, add your bot, and send any message in the group
    (e.g. `/start@YourBot`). For a private chat, just open the bot and press **Start**.
 3. Open this URL in a browser (put your token in it):
    `https://api.telegram.org/bot<TOKEN>/getUpdates`
-   Find `"chat":{"id": ... }`. Group IDs are negative, like `-1001234567890`. That is `TELEGRAM_CHAT_ID`.
+   Find `"chat":{"id": ... }`. Group IDs are negative, like `-1001234567890`. That is the **chat ID**.
    *If `result` is empty, send another message and reload. If a group still shows nothing, in BotFather run
    `/setprivacy` → Disable, or make the bot an admin.*
 4. **Parents (optional):** each parent opens your bot and presses **Start**. Their ID appears in `getUpdates`.
    Put it in the student's *Parent Telegram chat ID* field.
-5. On the dashboard, press **Send test message**.
+5. On the dashboard open **Settings → Telegram**, paste the bot token and the chat ID, click **Save**, then
+   **Send test message**.
 
 Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival time, 🚫 unknown card (teacher only).
 
@@ -111,30 +112,26 @@ Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival
 3. **Add the database:** Project → **Storage** → **Create Database** → **Neon** (Serverless Postgres) →
    region **Singapore (aws-ap-southeast-1)** → connect it to the project. This sets `DATABASE_URL` automatically.
    (CLI alternative: `npm i -g vercel`, `vercel link`, then `vercel integration add neon`.)
-4. **Environment variables** (Project → Settings → Environment Variables), all environments:
-
-   | Name | Value |
-   |---|---|
-   | `SECRET_KEY` | long random string: `python -c "import secrets; print(secrets.token_hex(32))"` |
-   | `ADMIN_PASSWORD` | your dashboard password |
-   | `DEVICE_API_KEY` | a random key, the same as `API_KEY` in the ESP32 sketch |
-   | `SCHOOL_NAME` | e.g. `Sunrise High School` |
-   | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | from step 2 |
-   | `TIMEZONE`, `LATE_AFTER`, `CHECKOUT_AFTER_MINUTES`, `SCAN_COOLDOWN_SECONDS` | optional, defaults shown in `.env.example` |
-
-5. **Redeploy** (Deployments → ⋯ → Redeploy) so the variables apply. Open `https://<your-app>.vercel.app` and log in.
-   The tables are created automatically on first start.
+4. **That's it for environment variables.** `DATABASE_URL` (added by Neon) is the only one. Everything else is
+   stored in the database. If you connected Neon after the first deploy, **Redeploy** (Deployments → ⋯ → Redeploy).
+5. Open `https://<your-app>.vercel.app`. The first visit shows **Welcome! → Create the administrator account**:
+   enter the school name, a username and a password (min. 8 characters). Do this right after deploying, because the
+   setup page closes for good once the first admin exists.
+6. You land on **Settings**. Paste the Telegram bot token and chat ID, adjust the late time if needed, and copy the
+   **Device API key** for your ESP32 / UNO bridge.
 
 `vercel.json` pins the function to `sin1` (Singapore), next to the Neon database and close to Cambodia.
 
 **Notes for hosting**
 - Your **production** URL must be public for devices to reach it. Vercel's *Deployment Protection* only protects
   preview URLs by default. Point devices at the production domain, not at a preview URL.
-- On Vercel, Telegram messages are sent inside the scan request, in parallel and capped at `TELEGRAM_MAX_WAIT` (3 s,
-  usually ~0.3 s). Serverless functions can be paused after they reply, so background threads aren't reliable there.
+- On Vercel, Telegram messages are sent inside the scan request, in parallel and capped at 3 s
+  (usually ~0.3 s). Serverless functions can be paused after they reply, so background threads aren't reliable there.
   Locally they run fully in the background.
 - Two readers scanning the same card at once are serialized with a Postgres advisory lock, so a card can't be checked in twice.
 - If `DATABASE_URL` is missing on Vercel, the dashboard shows a red warning. Data would then go to a temporary file and be lost.
+- Admin passwords are stored hashed (scrypt, via Werkzeug), never in plain text. The Telegram token is never shown
+  again on the page after saving.
 
 ### Arduino UNO with the hosted server: `bridge.py`
 
@@ -146,14 +143,14 @@ pip install pyserial requests
 python bridge.py --port COM3 --url https://your-app.vercel.app --key YOUR_DEVICE_API_KEY
 ```
 
-(Or put `SERIAL_PORT`, `SERVER_URL`, `DEVICE_API_KEY` in `.env` and just run `python bridge.py`.)
+`YOUR_DEVICE_API_KEY` is shown on **Settings → Device API key**.
 The bridge pings the server every 4 minutes to avoid slow cold starts, because the UNO only waits 4 s for a reply.
 Use `--keepalive 0` to turn this off. If the internet is down, the LCD shows "Server offline".
 
 ### ESP32 with the hosted server
 
 In `esp32_attendance.ino` set `WIFI_SSID`, `WIFI_PASSWORD`,
-`SERVER_URL = "https://your-app.vercel.app/api/scan"` and `API_KEY` = your `DEVICE_API_KEY`. Upload.
+`SERVER_URL = "https://your-app.vercel.app/api/scan"` and `API_KEY` = the key from **Settings → Device API key**. Upload.
 HTTPS uses `WiFiClientSecure` (encrypted, certificate not pinned; see comment in the sketch).
 
 ---
@@ -165,18 +162,20 @@ cd attendance/server
 python -m venv .venv
 .venv\Scripts\activate        # Windows   (Linux/macOS: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env        # Linux/macOS: cp .env.example .env   — then edit it
 python app.py
 ```
 
-Open <http://localhost:5000> and log in with `ADMIN_PASSWORD`.
+Open <http://localhost:5000>. The first visit asks you to create the admin account; after that, log in with it.
+No `.env` file is needed for SQLite.
 
-- **UNO:** set `SERIAL_PORT=COM3` (Device Manager → Ports shows the number) in `.env`. The server reads the port
-  itself, so **don't** also run `bridge.py`. Close the Arduino Serial Monitor, because only one program can open the port.
+- **UNO:** in **Settings → Arduino UNO**, enter the port (`COM3`; Device Manager → Ports shows the number), save, and
+  restart `python app.py`. The server reads the port itself, so **don't** also run `bridge.py`. Close the Arduino
+  Serial Monitor, because only one program can open the port.
 - **ESP32:** find your PC's IP (`ipconfig` → IPv4, e.g. `192.168.1.50`) and set
   `SERVER_URL = "http://192.168.1.50:5000/api/scan"`. Allow Python through Windows Firewall (Private networks).
   The server listens on `0.0.0.0`.
-- Leave `DATABASE_URL` empty for SQLite. You can also paste your Neon URL there to use the same cloud DB locally.
+- To use the same Neon cloud database locally, copy `.env.example` to `.env` and paste your Neon connection
+  string into `DATABASE_URL`. You can also run a local server port other than 5000 with `PORT=8000 python app.py`.
 
 Run the tests: `python test_app.py`
 
@@ -194,14 +193,16 @@ No hardware yet? Use **Simulate scan** on the Today page with any UID.
 
 ## 5. Attendance rules
 
+All times and limits below are edited in **Settings → School & rules**.
+
 | Situation | Result | LCD |
 |---|---|---|
-| First scan of the day, ≤ `LATE_AFTER` | IN, Present | `Hi Sokha` / `IN 07:12 OK` |
-| First scan, after `LATE_AFTER` | IN, Late | `Hi Sokha` / `IN 07:45 LATE` |
-| Again ≥ `CHECKOUT_AFTER_MINUTES` later | OUT | `Bye Sokha` / `OUT 16:05` |
+| First scan of the day, at or before *Late after* | IN, Present | `Hi Sokha` / `IN 07:12 OK` |
+| First scan, after *Late after* | IN, Late | `Hi Sokha` / `IN 07:45 LATE` |
+| Again at least *Minimum minutes before check-out* later | OUT | `Bye Sokha` / `OUT 16:05` |
 | Again too soon | INFO | `Already IN 07:12` |
 | After check-out | INFO | `Done for today` |
-| Same card within `SCAN_COOLDOWN_SECONDS` | INFO | `Already scanned` |
+| Same card within the repeat-tap window (10 s) | INFO | `Already scanned` |
 | Unregistered card | DENY | `Unknown card` / UID |
 | No reply in time | DENY (firmware) | `Server offline` |
 
@@ -223,16 +224,16 @@ appears for every day, and missing days are marked Absent.
 | LCD lit but blank / squares | Turn the blue contrast pot on the I2C backpack. Check SDA/SCL. Firmware tries 0x27 then 0x3F; run an I2C scanner sketch if neither works. |
 | `RC522 not found` | VCC must be 3.3 V. Check SDA→D10 (UNO) / GPIO5 (ESP32) and RST. Loose jumper wires are the usual cause. |
 | Card never reads | Hold it flat within ~3 cm. Some phone NFC / bank cards are not MIFARE and won't read. |
-| UNO always "Server offline" | Is `app.py` (local, `SERIAL_PORT` set) or `bridge.py` (hosted) running? Wrong COM port? Serial Monitor open? Baud must be 9600. |
+| UNO always "Server offline" | Is `app.py` (local, serial port set in Settings) or `bridge.py` (hosted) running? Wrong COM port? Serial Monitor open? Baud must be 9600. |
 | `PermissionError` / `Access is denied` on COM port | Another program (Serial Monitor, Cura, a second server) has the port. Close it. |
 | ESP32 "WiFi failed" | ESP32 supports **2.4 GHz only**. Check SSID/password (case-sensitive). |
 | ESP32 "Server offline" (local) | Use the PC's LAN IP, not `localhost`. Allow port 5000 in Windows Firewall. Both must be on the same network. |
-| ESP32 "Bad API key" | `API_KEY` in the sketch must equal `DEVICE_API_KEY` on the server (redeploy Vercel after changing env vars). |
+| ESP32 "Bad API key" | `API_KEY` in the sketch must equal **Settings → Device API key** exactly. |
 | ESP32 brown-out resets when the servo moves | Power the servo from a separate 5 V supply with common GND, or add a 470 µF capacitor across servo power. |
 | Buzzer silent / servo jitters on ESP32 | Use a **passive** buzzer. ESP32Servo and `tone()` share LEDC timers; the sketch allocates timers 0–1 for the servo. Update the ESP32 core and ESP32Servo if they conflict. |
 | No Telegram messages | Press **Send test message**. "chat not found" means wrong chat ID, or the user/group never messaged the bot. Group IDs start with `-`. |
-| Vercel: logged out on every click | Set `SECRET_KEY` in Environment Variables and redeploy. |
+| Forgot the admin password | Ask another admin to reset it: they delete your account and add it again in Settings. If you are the only admin, run in a SQL console (Neon dashboard → SQL Editor): `DELETE FROM admins;` then open the site to see the setup page again. |
 | Vercel: red "DATABASE_URL is not set" banner | Connect the Neon database under Storage, then redeploy. |
 | First scan of the morning is slow | That's a cold start (function + Neon waking up). `bridge.py` keeps it warm. ESP32 waits up to 8 s. |
-| Wrong times / everyone Late | Set `TIMEZONE=Asia/Phnom_Penh`. On Windows, install `tzdata` (it's in requirements.txt). |
+| Wrong times / everyone Late | In **Settings → School & rules**, set the time zone to `Asia/Phnom_Penh` and check *Late after*. On Windows, install `tzdata` (it's in requirements.txt). |
 | Khmer looks garbled in Excel | Use the dashboard's CSV export (it has a BOM). Open it by double-clicking, not via "Import text" with another encoding. |

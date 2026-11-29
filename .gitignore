@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local config / data
+.env
+*.db
+
+# Vercel
+.vercel

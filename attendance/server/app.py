@@ -668,6 +668,8 @@ TEMPLATES = {
 <html lang="{{ 'km' if g.get('lang') == 'km' else 'en' }}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ _('Attendance') }}{% endblock %} – {{ school }}</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;})();</script>
 <script>const T = {{ {'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied'), 'Unknown card': _('Unknown card'),
   'Register': _('Register'), 'No cards scanned yet today.': _('No cards scanned yet today.'), 'Live': _('Live'), 'Offline': _('Offline'),
@@ -708,6 +710,8 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:16px;line-height:1.25;color:#fff;text-decoration:none;padding:2px 8px 16px;margin:0 -14px 6px;padding-left:22px;border-bottom:1px solid rgba(255,255,255,.07)}
 .brand:hover{text-decoration:none}
 .mark{width:36px;height:36px;border-radius:9px;background:var(--grad);box-shadow:var(--grad-glow);display:grid;place-items:center;flex:none}
+.logo{width:36px;height:36px;flex:none;display:block;border-radius:22%;box-shadow:0 4px 14px rgba(59,130,246,.3)}
+.auth .logo{width:40px;height:40px}
 .mark svg{width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .brand small{display:block;font-size:12px;font-weight:500;color:var(--side-mute);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav{display:flex;flex-direction:column;gap:2px}
@@ -820,7 +824,8 @@ button.link-danger:hover{text-decoration:underline;background:none}
 /* auth pages */
 .auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--paper)}
 .auth .panel{width:100%;max-width:400px;padding:32px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
-.auth .brand{padding:0 0 20px}
+.auth .brand{color:var(--ink);margin:0;padding:0 0 20px;border:0}
+.auth .brand small{color:var(--mute)}
 
 /* top header */
 .main-col{min-width:0;display:flex;flex-direction:column}
@@ -1016,7 +1021,7 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 {% if active %}
 <div class="shell" id="shell">
 <aside class="side" id="side">
-<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ _('Attendance') }}<small>{{ school }}</small></span></a>
+<a class="brand" href="{{ url_for('today') }}"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ _('Attendance') }}<small>{{ school }}</small></span></a>
 <nav class="nav" aria-label="{{ _('Menu') }}">
 <div class="nav-label">{{ _('Overview') }}</div>
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg> {{ _('Today') }}</a>
@@ -1094,7 +1099,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 </body></html>""",
 
 "setup.html": """{% extends 'base.html' %}{% block title %}{{ _('Set up') }}{% endblock %}{% block auth %}
-<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ _('Attendance') }}<small>{{ _('First-time setup') }}</small></span></p>
+<p class="brand"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ _('Attendance') }}<small>{{ _('First-time setup') }}</small></span></p>
 <h1 style="font-size:22px;margin:0 0 6px">{{ _('Create the admin account') }}</h1>
 <p class="mute" style="margin:0 0 20px">{{ _('You only do this once. After that, this page is closed and admins sign in with the account below.') }}</p>
 <form method="post">
@@ -1105,7 +1110,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 <button style="width:100%;margin-top:6px">{{ _('Create account') }}</button></form>{% endblock %}""",
 
 "login.html": """{% extends 'base.html' %}{% block title %}{{ _('Admin login') }}{% endblock %}{% block auth %}
-<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>{{ _('Attendance') }}</small></span></p>
+<p class="brand"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ school }}<small>{{ _('Attendance') }}</small></span></p>
 <h1 style="font-size:20px;margin:0 0 4px">{{ _('Admin login') }}</h1>
 <p class="mute" style="margin:0 0 22px">{{ _('Sign in to manage students and settings.') }}</p>
 <form method="post">
@@ -1490,8 +1495,8 @@ app.jinja_env.globals["_"] = _
 def load_user():
     g.lang = request.cookies.get("lang") if request.cookies.get("lang") in LANGS else "en"
     g.admin = None
-    if request.endpoint in ("api_scan", "api_ping"):
-        return  # devices: no session / settings needed here
+    if request.endpoint in ("api_scan", "api_ping", "static"):
+        return  # devices and static files (logo): no session / settings needed here
     cfg = get_cfg()
     with db() as conn:
         has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None

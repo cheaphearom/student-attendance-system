@@ -28,6 +28,8 @@ class AttendanceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         c = appmod.app.test_client()
+        # the logo loads even before setup (the setup page shows it)
+        assert c.get("/static/logo.png").status_code == 200
         # before setup, everything redirects to /setup
         r = c.get("/")
         assert r.status_code == 302 and "/setup" in r.headers["Location"], r.headers.get("Location")

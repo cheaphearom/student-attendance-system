@@ -150,15 +150,35 @@ class AttendanceTest(unittest.TestCase):
         with appmod.db() as conn:
             tid = conn.execute("SELECT id FROM admins WHERE username = 'teacher'").fetchone()["id"]
         self.c.post(f"/settings/admins/{tid}/delete")
-        self.assertEqual(c3.get("/").status_code, 302)
+        self.assertEqual(c3.get("/settings").status_code, 302)
 
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])
 
+    def test_public_view(self):
+        c = appmod.app.test_client()  # not logged in
+        self.scan("DEADBEEF")
+        r = c.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"Admin login", r.data)
+        self.assertNotIn(b"Simulate scan", r.data)
+        self.assertEqual(c.get("/history").status_code, 200)
+        self.assertNotIn(b"Download CSV", c.get("/history").data)
+        scans = c.get("/api/scans").get_json()
+        self.assertTrue(scans and all(s["uid"] is None for s in scans))  # UIDs hidden
+        self.login()
+        self.assertTrue(any(s["uid"] == "DEADBEEF" for s in self.c.get("/api/scans").get_json()))
+
     def test_requires_login(self):
         c = appmod.app.test_client()
-        self.assertEqual(c.get("/").status_code, 302)
+        for path in ["/students", "/settings", "/export", "/export.csv"]:
+            r = c.get(path)
+            self.assertEqual(r.status_code, 302, path)
+            self.assertIn("/login", r.headers["Location"])
+        for path in ["/simulate", "/test-telegram", "/students/save", "/settings/general",
+                     "/settings/device-key", "/settings/admins/add", "/students/1/delete"]:
+            self.assertEqual(c.post(path, data={"uid": "AA", "name": "x"}).status_code, 302, path)
         self.assertEqual(c.post("/login", data={"username": "admin", "password": "nope"}).status_code, 200)
 
 

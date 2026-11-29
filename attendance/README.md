@@ -181,7 +181,19 @@ Run the tests: `python test_app.py`
 
 ---
 
-## 4. Registering cards
+## 4. Who can see what
+
+| Page | Without login | Admin |
+|---|---|---|
+| **Today** (counts, student table, live scan log) | ✅ view | ✅ + simulate scan, Telegram test |
+| **History** | ✅ view | ✅ + download CSV |
+| **Students**, **Export**, **Settings** | ❌ | ✅ |
+
+Anyone with the link can watch attendance, for example on a TV in the office or on a teacher's phone. Unknown card
+UIDs are hidden from the public view. Registering cards, changing settings and exporting need the admin login
+(top right **Admin login**).
+
+## 4b. Registering cards
 
 1. Tap a new card. The LCD shows **Unknown card / 31C1BA75** with a red LED and a long beep.
 2. On **Today**, the live scan log shows the UID with **Register this card →**. On **Students**, recent unknown UIDs

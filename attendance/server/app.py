@@ -529,14 +529,16 @@ button,.btn{font:inherit;cursor:pointer;padding:7px 14px;border-radius:7px;borde
 .log td{padding:5px 6px;font-size:13px}
 @media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.grid2,.cols2{grid-template-columns:1fr}}
 </style></head><body>
-{% if g.get('admin') %}
+{% if active %}
 <header><div class="in"><b>📇 {{ school }}</b>
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}">Today</a>
-<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
 <a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}">History</a>
+{% if g.get('admin') %}
+<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
 <a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}">Export</a>
 <a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}">Settings</a>
-<a href="{{ url_for('logout') }}">Logout ({{ g.admin.username }})</a></div></header>
+<a href="{{ url_for('logout') }}">Logout ({{ g.admin.username }})</a>
+{% else %}<a href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}</div></header>
 {% endif %}
 <main>
 {% if db_warning %}<div class="flash error">⚠️ {{ db_warning }}</div>{% endif %}
@@ -580,6 +582,7 @@ This page is shown only once, until the first admin exists.</p>
 <h1>Today · {{ day }}</h1>
 <div class="grid2"><div>{% include 'report.html' %}</div>
 <div>
+{% if g.admin %}
 <div class="card"><h2>Simulate scan</h2>
 <form class="row" method="post" action="{{ url_for('simulate') }}">
 <div class="f"><input name="uid" placeholder="Card UID e.g. 31C1BA75" required class="mono"></div><button>Scan</button></form>
@@ -588,6 +591,7 @@ This page is shown only once, until the first admin exists.</p>
 <form method="post" action="{{ url_for('test_telegram') }}"><button class="sec">Send test message</button></form>
 <p class="mute" style="margin:8px 0 0">{% if tg_ok %}Bot configured.{% else %}Not configured — add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
 {% if serial_text %}<br>Serial: {{ serial_text }}{% endif %}</p></div>
+{% endif %}
 <div class="card"><h2>Live scan log <span class="mute" id="upd"></span></h2>
 <div class="tw"><table class="log" id="log"><tr><td class="mute">Loading…</td></tr></table></div></div>
 </div></div>
@@ -600,8 +604,8 @@ async function refresh(){
     const data = await r.json();
     document.getElementById('log').innerHTML = data.length ? data.map(s =>
       `<tr><td>${esc(s.time)}</td><td><span class="pill p-${esc(s.result)}">${esc(s.result)}</span></td>
-       <td>${s.name ? esc(s.name) : `<span class="mono">${esc(s.uid)}</span>`}
-       ${s.registered ? '' : `<br><a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register this card →</a>`}</td>
+       <td>${s.name ? esc(s.name) : (s.uid ? `<span class="mono">${esc(s.uid)}</span>` : '<span class="mute">Unknown card</span>')}
+       ${s.registered || !s.uid ? '' : `<br><a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register this card →</a>`}</td>
        <td class="mute">${esc(s.source)}</td></tr>`).join('') : '<tr><td class="mute">No scans yet today.</td></tr>';
     document.getElementById('upd').textContent = '· updated ' + new Date().toLocaleTimeString();
   }catch(e){ document.getElementById('upd').textContent = '· offline'; }
@@ -639,7 +643,7 @@ refresh(); setInterval(refresh, 8000);
 <div class="card"><form class="row" method="get">
 <div class="f" style="flex:0 1 220px"><label>Date</label><input type="date" name="date" value="{{ day }}"></div>
 <button>Show</button>
-<a class="btn sec" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a></form></div>
+{% if g.admin %}<a class="btn sec" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}</form></div>
 {% include 'report.html' %}{% endblock %}""",
 
 "export.html": """{% extends 'base.html' %}{% block title %}Export{% endblock %}{% block body %}
@@ -734,7 +738,10 @@ try:
 except Exception as e:  # e.g. database unreachable; retried on first request
     print(f"[db] init failed: {e}")
 
-PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static"}
+# Anyone can VIEW today's attendance and history. Everything that changes data,
+# shows card UIDs / settings, or exports files needs an admin login.
+PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static",
+                    "today", "history", "api_scans"}
 
 
 @app.before_request
@@ -864,7 +871,8 @@ def api_scans():
             "SELECT sc.uid, sc.ts, sc.result, sc.source, st.name FROM scans sc "
             "LEFT JOIN students st ON st.uid = sc.uid WHERE sc.ts LIKE ? "
             "ORDER BY sc.id DESC LIMIT 30", (day + "%",)).fetchall()
-    return jsonify([{"uid": r["uid"], "time": r["ts"][11:19], "result": r["result"],
+    admin = g.admin is not None
+    return jsonify([{"uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
                      "source": r["source"], "name": r["name"], "registered": r["name"] is not None}
                     for r in rows])
 

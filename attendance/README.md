@@ -231,6 +231,22 @@ appears for every day, and missing days are marked Absent.
 
 ---
 
+## Testing without hardware
+
+`server/device_sim.py` behaves like the ESP32 reader: it sends taps to `/api/scan` with the device key and prints
+what the LCD, LEDs, buzzer and gate would do.
+
+```bash
+cd attendance/server
+pip install requests
+python device_sim.py --url http://localhost:5000 --key YOUR_DEVICE_KEY
+```
+
+Type a card UID (e.g. `31C1BA75`) and press Enter to tap it, Enter on an empty line to tap the same card again, `q`
+to quit. Use `--url https://your-app.vercel.app` to test the hosted server, or `--tap UID --tap UID` to tap without
+the prompt. The device key is on **Settings → Device key**. Taps appear in the Arrivals feed as *simulator* and send
+real Telegram messages.
+
 ## 6. Troubleshooting
 
 | Problem | Fix |

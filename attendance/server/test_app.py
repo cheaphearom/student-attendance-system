@@ -210,6 +210,34 @@ class AttendanceTest(unittest.TestCase):
         self.assertIn(b"Add student", self.c.get("/students").data)
         self.assertEqual(self.c.get("/lang/xx").status_code, 302)  # unknown language ignored
 
+    def test_student_record_page(self):
+        self.login()
+        self.c.post("/students/save", data={"uid": "D1D2D3D4", "name": "Record Test", "major": "Law", "year": "1"})
+        with appmod.db() as conn:
+            sid = conn.execute("SELECT id FROM students WHERE uid = 'D1D2D3D4'").fetchone()["id"]
+            conn.execute("UPDATE students SET created_at = '2000-01-01' WHERE id = ?", (sid,))
+            other = conn.execute("SELECT id FROM students WHERE id != ? LIMIT 1", (sid,)).fetchone()
+            # 2001-03: two class days; the student was on time on one and absent on the other
+            conn.execute("INSERT INTO attendance (student_id, day, check_in, status) VALUES (?, '2001-03-05', '07:10:00', 'Present')", (sid,))
+            if other:
+                conn.execute("INSERT INTO attendance (student_id, day, check_in, status) VALUES (?, '2001-03-06', '07:00:00', 'Present')", (other["id"],))
+            else:
+                conn.execute("INSERT INTO students (uid, name, created_at) VALUES ('OTHER1', 'Other', '2000-01-01')")
+        r = self.c.get(f"/students/{sid}?month=2001-03")
+        self.assertEqual(r.status_code, 200)
+        html = r.data.decode()
+        self.assertIn("Record Test", html)
+        self.assertIn("Law, Year 1", html)
+        self.assertIn("1 of 2 class days", html)  # on time 1 day, absent 1 day
+        self.assertIn("07:10", html)               # average arrival
+        self.assertIn("st-Absent", html)           # calendar marks the absent day
+        # editing from the record page returns to it
+        r = self.c.post("/students/save", data={"id": sid, "uid": "D1D2D3D4", "name": "Record Test",
+                                                 "major": "Law", "year": "2", "next": f"/students/{sid}"})
+        self.assertEqual(r.headers["Location"].split("?")[0][-len(f"/students/{sid}"):], f"/students/{sid}")
+        self.assertEqual(appmod.app.test_client().get(f"/students/{sid}").status_code, 302)  # admin only
+        self.assertEqual(self.c.get("/students/999999").status_code, 302)
+
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])

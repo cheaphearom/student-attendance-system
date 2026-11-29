@@ -284,6 +284,149 @@ def get_cfg():
     return g.cfg
 
 
+
+# ---------------------------------------------------------------------------
+# Languages: English (default) and Khmer. English text is the key.
+# ---------------------------------------------------------------------------
+LANGS = ("en", "km")
+KM = {
+    # navigation / layout
+    "Today": "ថ្ងៃនេះ", "History": "ប្រវត្តិ", "Students": "និស្សិត", "Export": "នាំចេញ",
+    "Settings": "ការកំណត់", "Log out": "ចាកចេញ", "Admin login": "ចូលសម្រាប់អ្នកគ្រប់គ្រង",
+    "Menu": "ម៉ឺនុយ", "Attendance": "វត្តមាន", "Administrator": "អ្នកគ្រប់គ្រង",
+    "Change password": "ប្តូរពាក្យសម្ងាត់", "Are you sure?": "តើអ្នកប្រាកដទេ?", "Cancel": "បោះបង់",
+    "Confirm": "បញ្ជាក់", "Open menu": "បើកម៉ឺនុយ", "Close": "បិទ", "Dark mode": "ផ្ទៃងងឹត",
+    "Light mode": "ផ្ទៃភ្លឺ", "Language": "ភាសា", "University time": "ម៉ោងសាកលវិទ្យាល័យ",
+    # setup / login
+    "Set up": "រៀបចំ", "First-time setup": "ការរៀបចំលើកដំបូង",
+    "Create the admin account": "បង្កើតគណនីអ្នកគ្រប់គ្រង",
+    "You only do this once. After that, this page is closed and admins sign in with the account below.":
+        "អ្នកធ្វើវាតែម្តងប៉ុណ្ណោះ។ បន្ទាប់មក ទំព័រនេះនឹងបិទ ហើយអ្នកគ្រប់គ្រងចូលដោយប្រើគណនីខាងក្រោម។",
+    "University name": "ឈ្មោះសាកលវិទ្យាល័យ", "Username": "ឈ្មោះអ្នកប្រើ", "Password": "ពាក្យសម្ងាត់",
+    "At least 8 characters.": "យ៉ាងតិច ៨ តួអក្សរ។", "Repeat password": "បញ្ចូលពាក្យសម្ងាត់ម្តងទៀត",
+    "Create account": "បង្កើតគណនី", "Sign in to manage students and settings.": "ចូលដើម្បីគ្រប់គ្រងនិស្សិត និងការកំណត់។",
+    "Log in": "ចូល", "View today's attendance without logging in": "មើលវត្តមានថ្ងៃនេះដោយមិនចាំបាច់ចូល",
+    # today / history
+    "Attendance report": "របាយការណ៍វត្តមាន", "Date": "កាលបរិច្ឆេទ", "Download CSV": "ទាញយក CSV",
+    "Arrived": "បានមកដល់", "Arrived so far": "មកដល់ហើយ", "of {n} students": "ក្នុងចំណោម {n} នាក់",
+    "On time": "ទាន់ម៉ោង", "Late": "យឺត", "Absent": "អវត្តមាន", "Present": "ទាន់ម៉ោង",
+    "No students registered yet": "មិនទាន់មាននិស្សិតចុះឈ្មោះនៅឡើយ", "Register students": "ចុះឈ្មោះនិស្សិត",
+    "An admin needs to register the students' cards first.": "អ្នកគ្រប់គ្រងត្រូវចុះឈ្មោះកាតរបស់និស្សិតជាមុនសិន។",
+    "{a} of {b} in": "មក {a}/{b}", "Student": "និស្សិត", "Time in": "ម៉ោងចូល", "Time out": "ម៉ោងចេញ",
+    "Status": "ស្ថានភាព", "Recent scans": "ការស្កេនថ្មីៗ", "Live": "ផ្ទាល់", "Offline": "ដាច់ការតភ្ជាប់",
+    "Loading…": "កំពុងផ្ទុក…", "Try a card": "សាកល្បងកាត",
+    "Card UID, without a reader": "លេខ UID កាត (មិនចាំបាច់ម៉ាស៊ីនអាន)", "Scan": "ស្កេន",
+    "Reader would show:": "អេក្រង់ម៉ាស៊ីននឹងបង្ហាញ៖",
+    "Messages go to the lecturer group, and to students who have a chat ID.":
+        "សារត្រូវផ្ញើទៅក្រុមសាស្ត្រាចារ្យ និងទៅនិស្សិតដែលមាន Chat ID។",
+    "Not set up yet. Add the bot token and chat ID in": "មិនទាន់រៀបចំនៅឡើយ។ បញ្ចូល Bot token និង Chat ID នៅក្នុង",
+    "Send test message": "ផ្ញើសារសាកល្បង", "In": "ចូល", "Out": "ចេញ", "Again": "ម្តងទៀត",
+    "Denied": "បដិសេធ", "Unknown card": "កាតមិនស្គាល់", "Register": "ចុះឈ្មោះ",
+    "No cards scanned yet today.": "ថ្ងៃនេះមិនទាន់មានការស្កេនកាតនៅឡើយ។", "No major set": "មិនទាន់កំណត់ជំនាញ",
+    # students
+    "{n} registered": "បានចុះឈ្មោះ {n} នាក់", "Add student": "បន្ថែមនិស្សិត",
+    "Unknown cards scanned recently: {n}. Click one to register it.":
+        "មានកាតមិនស្គាល់ {n} ត្រូវបានស្កេនថ្មីៗនេះ។ ចុចលើកាតដើម្បីចុះឈ្មោះ។",
+    "Last scanned {t}": "ស្កេនចុងក្រោយ {t}",
+    "Search by name, student ID or card UID": "ស្វែងរកតាមឈ្មោះ អត្តលេខ ឬលេខកាត",
+    "Search students": "ស្វែងរកនិស្សិត", "Filter by major": "ច្រោះតាមជំនាញ", "Filter by year": "ច្រោះតាមឆ្នាំ",
+    "All majors": "គ្រប់ជំនាញ", "All years": "គ្រប់ឆ្នាំ", "Year {n}": "ឆ្នាំទី {n}", "Major": "ជំនាញ",
+    "Year": "ឆ្នាំ", "Card UID": "លេខកាត (UID)", "Yes": "មាន", "Edit": "កែប្រែ", "Delete": "លុប",
+    "Delete {name}?": "លុប {name}?",
+    "This also deletes all of their attendance records. This can't be undone.":
+        "វានឹងលុបកំណត់ត្រាវត្តមានទាំងអស់របស់និស្សិតនេះដែរ។ មិនអាចត្រឡប់វិញបានទេ។",
+    "Delete student": "លុបនិស្សិត", "No students match your search.": "រកមិនឃើញនិស្សិតដែលត្រូវនឹងការស្វែងរក។",
+    "No students yet": "មិនទាន់មាននិស្សិត",
+    "Tap a new card on the reader, or add a student by hand.": "ស្កេនកាតថ្មីនៅម៉ាស៊ីនអាន ឬបន្ថែមនិស្សិតដោយដៃ។",
+    "Register a new RFID card.": "ចុះឈ្មោះកាត RFID ថ្មី។", "Register card {uid}.": "ចុះឈ្មោះកាត {uid}។",
+    "Full name": "ឈ្មោះពេញ",
+    "Write Khmer and Latin. The reader's screen only shows the Latin part.":
+        "សរសេរជាអក្សរខ្មែរ និងឡាតាំង។ អេក្រង់ម៉ាស៊ីនអានបង្ហាញតែអក្សរឡាតាំងប៉ុណ្ណោះ។",
+    "Student ID": "អត្តលេខនិស្សិត", "Student's Telegram chat ID": "Telegram Chat ID របស់និស្សិត",
+    "Optional": "មិនបង្ខំ",
+    "If set, the student also gets their own check-in and check-out messages.":
+        "បើបញ្ចូល និស្សិតក៏នឹងទទួលបានសារចូល និងចេញផ្ទាល់ខ្លួនដែរ។",
+    "Edit student": "កែប្រែព័ត៌មាននិស្សិត", "Save changes": "រក្សាទុកការផ្លាស់ប្តូរ",
+    # export
+    "Export to Excel": "នាំចេញទៅ Excel", "From": "ពី", "To": "ដល់",
+    "One row per student per day, including absences. The file opens directly in Excel with Khmer names shown correctly.":
+        "មួយជួរសម្រាប់និស្សិតម្នាក់ក្នុងមួយថ្ងៃ រួមទាំងអវត្តមាន។ ឯកសារបើកក្នុង Excel បានភ្លាមៗ ហើយបង្ហាញឈ្មោះជាអក្សរខ្មែរបានត្រឹមត្រូវ។",
+    # settings
+    "University and rules": "សាកលវិទ្យាល័យ និងច្បាប់", "Late after": "យឺតបន្ទាប់ពីម៉ោង",
+    "24-hour time, e.g. 07:30": "ម៉ោង ២៤ ឧ. 07:30", "Time zone": "តំបន់ម៉ោង", "e.g. Asia/Phnom_Penh": "ឧ. Asia/Phnom_Penh",
+    "Earliest check-out": "ចេញបានឆាប់បំផុត", "Minutes after arriving": "នាទីក្រោយពេលមកដល់",
+    "Ignore repeat taps": "មិនរាប់ការស្កេនដដែលៗ", "Seconds": "វិនាទី", "Save": "រក្សាទុក",
+    "Saved, ends in {x}. Leave empty to keep it.": "បានរក្សាទុក (ចុងបញ្ចប់ {x})។ ទុកទទេដើម្បីរក្សាដដែល។",
+    "From @BotFather, e.g. 123456789:AAH…": "ពី @BotFather ឧ. 123456789:AAH…",
+    "Remove the saved token": "លុប token ដែលបានរក្សាទុក",
+    "Lecturer or department group chat ID": "Chat ID ក្រុមសាស្ត្រាចារ្យ ឬដេប៉ាតឺម៉ង់",
+    "Device key": "សោឧបករណ៍",
+    "Readers use this key to send scans. Copy it into {a} in the ESP32 sketch, or pass it to {b} for the Arduino UNO.":
+        "ម៉ាស៊ីនអានប្រើសោនេះដើម្បីផ្ញើការស្កេន។ ចម្លងវាទៅ {a} ក្នុង ESP32 sketch ឬប្រើជាមួយ {b} សម្រាប់ Arduino UNO។",
+    "Save the new device key?": "រក្សាទុកសោឧបករណ៍ថ្មី?",
+    "Readers using the old key stop working until you put the new key in the ESP32 sketch and the UNO bridge.":
+        "ម៉ាស៊ីនអានដែលប្រើសោចាស់នឹងឈប់ដំណើរការ រហូតដល់អ្នកដាក់សោថ្មីក្នុង ESP32 sketch និង UNO bridge។",
+    "Save key": "រក្សាទុកសោ", "Copy": "ចម្លង", "Copied": "បានចម្លង", "New key": "សោថ្មី",
+    "Admins": "អ្នកគ្រប់គ្រង", "(you)": "(អ្នក)", "Since {d}": "ចាប់ពី {d}",
+    "Remove admin {u}?": "ដកអ្នកគ្រប់គ្រង {u} ចេញ?", "They will no longer be able to log in.": "គាត់នឹងមិនអាចចូលបានទៀតទេ។",
+    "Remove": "ដកចេញ", "Add an admin": "បន្ថែមអ្នកគ្រប់គ្រង", "Password, 8+ characters": "ពាក្យសម្ងាត់ ៨ តួអក្សរឡើង",
+    "Add": "បន្ថែម", "Change your password": "ប្តូរពាក្យសម្ងាត់របស់អ្នក", "Current password": "ពាក្យសម្ងាត់បច្ចុប្បន្ន",
+    "New password": "ពាក្យសម្ងាត់ថ្មី", "Change": "ប្តូរ", "Arduino UNO on this computer": "Arduino UNO នៅលើកុំព្យូទ័រនេះ",
+    "Serial port": "ច្រក Serial", "Leave empty if no UNO is plugged in": "ទុកទទេ បើមិនបានដោត UNO",
+    "Restart python app.py after changing this.": "ចាប់ផ្តើម python app.py ឡើងវិញក្រោយផ្លាស់ប្តូរ។",
+    # flash messages
+    "Username is required and the password must be at least 8 characters.":
+        "ត្រូវការឈ្មោះអ្នកប្រើ ហើយពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៨ តួអក្សរ។",
+    "Passwords do not match.": "ពាក្យសម្ងាត់មិនដូចគ្នា។",
+    "Admin account created. Next: add Telegram details and copy the device API key.":
+        "បានបង្កើតគណនីអ្នកគ្រប់គ្រង។ បន្ទាប់៖ បញ្ចូលព័ត៌មាន Telegram និងចម្លងសោឧបករណ៍។",
+    "Wrong username or password.": "ឈ្មោះអ្នកប្រើ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ។",
+    "Add the Telegram bot token and chat ID in Settings first.": "សូមបញ្ចូល Telegram bot token និង Chat ID ក្នុងការកំណត់ជាមុនសិន។",
+    "Test message sent ✔": "បានផ្ញើសារសាកល្បង ✔", "Telegram error {code}: {desc}": "កំហុស Telegram {code}៖ {desc}",
+    "Could not reach Telegram: {e}": "មិនអាចភ្ជាប់ទៅ Telegram៖ {e}",
+    "UID and name are required.": "ត្រូវការលេខកាត និងឈ្មោះ។", "Updated {name}.": "បានកែប្រែ {name}។",
+    "Registered {name} ({uid}).": "បានចុះឈ្មោះ {name} ({uid})។",
+    "Card {uid} is already registered to another student.": "កាត {uid} ត្រូវបានចុះឈ្មោះឱ្យនិស្សិតផ្សេងរួចហើយ។",
+    "Student deleted.": "បានលុបនិស្សិត។",
+    "Unknown time zone. Use an IANA name like Asia/Phnom_Penh.": "តំបន់ម៉ោងមិនត្រឹមត្រូវ។ សូមប្រើឈ្មោះ IANA ដូចជា Asia/Phnom_Penh។",
+    "Late-after time must be HH:MM, e.g. 07:30.": "ម៉ោងយឺតត្រូវជាទម្រង់ HH:MM ឧ. 07:30។",
+    "Minutes and seconds must be whole numbers.": "នាទី និងវិនាទីត្រូវជាចំនួនគត់។",
+    "Settings saved.": "បានរក្សាទុកការកំណត់។", "Telegram settings saved.": "បានរក្សាទុកការកំណត់ Telegram។",
+    "API key must be at least 8 characters: letters, digits, - or _.": "សោត្រូវមានយ៉ាងតិច ៨ តួ៖ អក្សរ លេខ - ឬ _។",
+    "Device API key saved. Update it on your ESP32 / bridge.": "បានរក្សាទុកសោឧបករណ៍។ សូមកែវានៅលើ ESP32 / bridge។",
+    "Serial settings saved. Restart python app.py to apply.": "បានរក្សាទុកការកំណត់ Serial។ ចាប់ផ្តើម python app.py ឡើងវិញដើម្បីប្រើ។",
+    "Admin {u} added.": "បានបន្ថែមអ្នកគ្រប់គ្រង {u}។", "Username {u} already exists.": "ឈ្មោះអ្នកប្រើ {u} មានរួចហើយ។",
+    "You can't delete your own account.": "អ្នកមិនអាចលុបគណនីផ្ទាល់ខ្លួនបានទេ។", "Admin deleted.": "បានលុបអ្នកគ្រប់គ្រង។",
+    "Current password is wrong.": "ពាក្យសម្ងាត់បច្ចុប្បន្នមិនត្រឹមត្រូវ។",
+    "New password must be at least 8 characters.": "ពាក្យសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៨ តួអក្សរ។",
+    "Password changed.": "បានប្តូរពាក្យសម្ងាត់។",
+    "DATABASE_URL is not set: data is stored in a temporary file and WILL BE LOST. Connect a Neon database in Vercel → Storage, then redeploy.":
+        "មិនទាន់កំណត់ DATABASE_URL៖ ទិន្នន័យត្រូវបានរក្សាទុកក្នុងឯកសារបណ្តោះអាសន្ន ហើយនឹងបាត់បង់។ សូមភ្ជាប់ Neon នៅ Vercel → Storage រួច Redeploy។",
+}
+KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
+KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
+
+
+def current_lang():
+    try:
+        return g.get("lang", "en")
+    except RuntimeError:  # outside a request
+        return "en"
+
+
+def _(text, **kw):
+    """Translate an English UI string to the visitor's language."""
+    if current_lang() == "km":
+        text = KM.get(text, text)
+    return text.format(**kw) if kw else text
+
+
+def long_date(d):
+    if current_lang() == "km":
+        return f"ថ្ងៃ{KM_DAYS[d.weekday()]} ទី{d.day} ខែ{KM_MONTHS[d.month - 1]} ឆ្នាំ{d.year}"
+    return f"{d:%A}, {d.day} {d:%B %Y}"
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -505,9 +648,15 @@ def serial_worker(port, baud):
 # ---------------------------------------------------------------------------
 TEMPLATES = {
 "base.html": """<!doctype html>
-<html lang="en"><head>
+<html lang="{{ 'km' if g.get('lang') == 'km' else 'en' }}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Attendance{% endblock %} – {{ school }}</title>
+<title>{% block title %}{{ _('Attendance') }}{% endblock %} – {{ school }}</title>
+<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;})();</script>
+<script>const T = {{ {'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied'), 'Unknown card': _('Unknown card'),
+  'Register': _('Register'), 'No cards scanned yet today.': _('No cards scanned yet today.'), 'Live': _('Live'), 'Offline': _('Offline'),
+  'Add student': _('Add student'), 'Edit student': _('Edit student'), 'Save changes': _('Save changes'),
+  'Register a new RFID card.': _('Register a new RFID card.'), 'Register card {uid}.': _('Register card {uid}.'),
+  'Are you sure?': _('Are you sure?'), 'Confirm': _('Confirm'), 'Copied': _('Copied')}|tojson }};</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -520,6 +669,8 @@ TEMPLATES = {
   --bad:#B91C1C; --bad-bg:#FEE2E2; --bad-bar:#F87171;
   --info:#1D4ED8; --info-bg:#DBEAFE;
   --shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.06);
+  --input-line:#CBD5E1; --hover:#FBFCFE; --topbar:rgba(255,255,255,.92); --notice-line:#FECACA; --notice-bg:#FFFBFB;
+  color-scheme:light;
   --font:"Kantumruy Pro","Noto Sans Khmer","Khmer OS",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
 *{box-sizing:border-box}
@@ -590,7 +741,7 @@ table.roll td:first-child{overflow-wrap:break-word}
 th{font-size:12.5px;font-weight:500;color:var(--mute);text-align:left;padding:8px 20px;background:var(--paper);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 td{padding:11px 20px;border-top:1px solid var(--line-2);vertical-align:middle;color:var(--ink-2)}
 tbody tr:first-child td{border-top:0}
-tbody tr:hover td{background:#FBFCFE}
+tbody tr:hover td{background:var(--hover)}
 td.t{white-space:nowrap;color:var(--ink)}
 td.t.empty{color:var(--faint)}
 .who{display:flex;align-items:center;gap:12px;color:var(--ink);font-weight:500}
@@ -622,7 +773,7 @@ td.t.empty{color:var(--faint)}
 
 /* forms */
 label{display:block;font-size:13.5px;font-weight:500;margin-bottom:6px;color:var(--ink-2)}
-input,select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;width:100%;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+input,select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1px solid var(--input-line);border-radius:8px;background:var(--surface);width:100%;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 input::placeholder{color:var(--faint)}
 input:focus{border-color:var(--primary);outline:3px solid rgba(59,130,246,.2);outline-offset:0}
 input[type=checkbox]{width:auto;accent-color:var(--primary);box-shadow:none}
@@ -632,8 +783,8 @@ input[type=checkbox]{width:auto;accent-color:var(--primary);box-shadow:none}
 .row>.grow{flex:1 1 180px}
 .btn,button{font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;padding:9px 16px;border-radius:8px;border:1px solid var(--primary);background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;line-height:1.3;box-shadow:0 1px 2px rgba(15,23,42,.08)}
 .btn:hover,button:hover{background:var(--primary-600);border-color:var(--primary-600);text-decoration:none}
-.btn.ghost,button.ghost{background:#fff;color:var(--ink-2);border-color:#CBD5E1}
-.btn.ghost:hover,button.ghost:hover{background:var(--paper);border-color:#94A3B8;color:var(--ink)}
+.btn.ghost,button.ghost{background:var(--surface);color:var(--ink-2);border-color:var(--input-line)}
+.btn.ghost:hover,button.ghost:hover{background:var(--paper);border-color:var(--faint);color:var(--ink)}
 button.link-danger{background:none;border:0;box-shadow:none;color:var(--bad);padding:0;font-weight:500;font-size:14px}
 button.link-danger:hover{text-decoration:underline;background:none}
 .actions{display:flex;gap:16px;align-items:center;justify-content:flex-end}
@@ -642,7 +793,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .flash.error{background:var(--bad-bg);color:var(--bad);border-color:#FECACA}
 .flash.ok{background:var(--ok-bg);color:var(--ok);border-color:#BBF7D0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{font:13px ui-monospace,Consolas,monospace;padding:5px 12px;border-radius:99px;border:1px dashed #FCA5A5;color:var(--bad);background:#fff;cursor:pointer;box-shadow:none}
+.chip{font:13px ui-monospace,Consolas,monospace;padding:5px 12px;border-radius:99px;border:1px dashed #FCA5A5;color:var(--bad);background:var(--surface);cursor:pointer;box-shadow:none}
 .chip:hover{background:var(--bad-bg);border-color:var(--bad)}
 .mono{font-family:ui-monospace,Consolas,monospace}
 .key{font:14.5px ui-monospace,Consolas,monospace;background:var(--primary-50);border-color:var(--primary-100);color:var(--primary-700)}
@@ -657,15 +808,15 @@ button.link-danger:hover{text-decoration:underline;background:none}
 
 /* top header */
 .main-col{min-width:0;display:flex;flex-direction:column}
-.topbar{position:sticky;top:0;z-index:20;height:60px;display:flex;align-items:center;gap:14px;padding:0 36px;background:rgba(255,255,255,.92);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
+.topbar{position:sticky;top:0;z-index:20;height:60px;display:flex;align-items:center;gap:14px;padding:0 36px;background:var(--topbar);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
 .crumbs{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);min-width:0;margin-right:auto}
 .crumbs b{color:var(--ink);font-weight:600;white-space:nowrap}
 .crumbs span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crumbs svg{width:14px;height:14px;stroke:var(--faint);fill:none;stroke-width:2;flex:none}
 .clock{font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;display:flex;align-items:center;gap:7px}
 .clock svg{width:16px;height:16px;stroke:var(--faint);fill:none;stroke-width:1.8}
-.icon-btn{width:38px;height:38px;padding:0;border-radius:9px;background:#fff;border:1px solid var(--line);color:var(--ink-2);box-shadow:none;display:inline-grid;place-items:center}
-.icon-btn:hover{background:var(--paper);border-color:#CBD5E1}
+.icon-btn{width:38px;height:38px;padding:0;border-radius:9px;background:var(--surface);border:1px solid var(--line);color:var(--ink-2);box-shadow:none;display:inline-grid;place-items:center}
+.icon-btn:hover{background:var(--paper);border-color:var(--input-line)}
 .icon-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
 .menu-btn{display:none}
 .user-menu{position:relative}
@@ -673,7 +824,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .user-btn:hover{background:var(--line-2);border-color:transparent}
 .user-btn b{width:32px;height:32px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:13px;text-transform:uppercase}
 .user-btn svg{width:15px;height:15px;stroke:var(--mute);fill:none;stroke-width:2}
-.menu-pop{position:absolute;right:0;top:calc(100% + 6px);min-width:200px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.12);padding:6px;display:none}
+.menu-pop{position:absolute;right:0;top:calc(100% + 6px);min-width:200px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.12);padding:6px;display:none}
 .menu-pop.open{display:block}
 .menu-pop .mp-head{padding:8px 10px 10px;border-bottom:1px solid var(--line-2);margin-bottom:4px;font-size:13px;color:var(--mute)}
 .menu-pop .mp-head b{display:block;color:var(--ink);font-size:14px}
@@ -683,7 +834,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .backdrop{display:none}
 
 /* modal dialogs */
-dialog.modal{border:0;padding:0;border-radius:14px;width:min(600px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-shadow:0 24px 64px rgba(15,23,42,.25);color:var(--ink)}
+dialog.modal{border:0;background:var(--surface);padding:0;border-radius:14px;width:min(600px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-shadow:0 24px 64px rgba(15,23,42,.25);color:var(--ink)}
 dialog.modal.sm{width:min(420px,calc(100vw - 32px))}
 dialog.modal::backdrop{background:rgba(15,23,42,.45);backdrop-filter:blur(2px)}
 dialog.modal[open]{animation:pop .16s ease-out}
@@ -708,12 +859,12 @@ button.danger:hover{background:#B91C1C;border-color:#B91C1C}
 .search svg{position:absolute;left:11px;top:50%;width:17px;height:17px;transform:translateY(-50%);stroke:var(--faint);fill:none;stroke-width:2}
 .search input{padding-left:36px}
 .toolbar select{width:auto;min-width:150px}
-select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1px solid var(--input-line);border-radius:8px;background:var(--surface);box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .icon-act{background:none;border:1px solid transparent;box-shadow:none;color:var(--mute);width:34px;height:34px;padding:0;display:inline-grid;place-items:center;border-radius:8px}
 .icon-act svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .icon-act:hover{background:var(--line-2);color:var(--ink)}
 .icon-act.del:hover{background:var(--bad-bg);color:var(--bad)}
-.notice{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 20px;margin-bottom:20px;border-color:#FECACA;background:#FFFBFB}
+.notice{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 20px;margin-bottom:20px;border-color:var(--notice-line);background:var(--notice-bg)}
 .notice p{margin:0;font-size:14.5px}
 
 @media (max-width:1100px){.layout{grid-template-columns:1fr}.summary{grid-template-columns:repeat(3,1fr)}.summary>div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}.summary>div:nth-child(2){border-left:0}}
@@ -738,41 +889,72 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
   table.roll .pill{padding:2px 7px;font-size:12px}
   th,td,.cls-h,.panel-h,.panel-b,.feed li{padding-left:14px;padding-right:14px}
 }
+
+/* dark mode */
+:root[data-theme=dark]{
+  --primary-50:rgba(59,130,246,.16); --primary-100:rgba(59,130,246,.28); --primary-700:#93C5FD; --primary-600:#60A5FA;
+  --paper:#0B1220; --surface:#111A2E; --line:#22304D; --line-2:#1A2640;
+  --ink:#E5EAF3; --ink-2:#C3CCDB; --mute:#8D99AE; --faint:#5F6C84;
+  --ok:#4ADE80; --ok-bg:rgba(34,197,94,.16); --late:#FBBF24; --late-bg:rgba(245,158,11,.16);
+  --bad:#F87171; --bad-bg:rgba(239,68,68,.16); --info:#93C5FD; --info-bg:rgba(59,130,246,.16);
+  --shadow:0 1px 2px rgba(0,0,0,.3); --input-line:#334155; --hover:#15203A; --topbar:rgba(17,26,46,.9);
+  --notice-line:rgba(248,113,113,.35); --notice-bg:rgba(239,68,68,.07);
+  color-scheme:dark;
+}
+:root[data-theme=dark] .flash{border-color:transparent}
+:root[data-theme=dark] .key{border-color:var(--primary-100)}
+:root[data-theme=dark] .chip{border-color:rgba(248,113,113,.5)}
+:root[data-theme=dark] .meter{background:var(--line)}
+:root[data-theme=dark] .auth .panel{box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.theme-btn .i-sun{display:none}
+:root[data-theme=dark] .theme-btn .i-sun{display:block}
+:root[data-theme=dark] .theme-btn .i-moon{display:none}
+
+/* language switch */
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;background:var(--surface)}
+.seg a{padding:5px 10px;border-radius:7px;font-size:13px;font-weight:600;color:var(--mute);text-decoration:none;line-height:1.3}
+.seg a:hover{color:var(--ink);text-decoration:none}
+.seg a.on{background:var(--primary);color:#fff}
+.auth{position:relative}
+.auth-tools{position:absolute;top:16px;right:16px;display:flex;gap:8px;align-items:center}
+@media (max-width:560px){.seg a{padding:5px 8px}}
 </style></head><body>
 {% if active %}
 <div class="shell" id="shell">
 <aside class="side" id="side">
-<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>Attendance</small></span></a>
-<div class="nav-label">Menu</div>
-<nav class="nav" aria-label="Main">
-<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg> Today</a>
-<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg> History</a>
+<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>{{ _('Attendance') }}</small></span></a>
+<div class="nav-label">{{ _('Menu') }}</div>
+<nav class="nav" aria-label="{{ _('Menu') }}">
+<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg> {{ _('Today') }}</a>
+<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg> {{ _('History') }}</a>
 {% if g.get('admin') %}
-<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg> Students</a>
-<a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg> Export</a>
-<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg> Settings</a>
+<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg> {{ _('Students') }}</a>
+<a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg> {{ _('Export') }}</a>
+<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg> {{ _('Settings') }}</a>
 {% endif %}
 </nav>
 <div class="side-foot nav">
 {% if g.get('admin') %}<div class="who-am-i"><b>{{ g.admin.username[:1] }}</b><span>{{ g.admin.username }}</span></div>
-<a href="{{ url_for('logout') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Log out</a>
-{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Admin login</a>{% endif %}
+<a href="{{ url_for('logout') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> {{ _('Log out') }}</a>
+{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> {{ _('Admin login') }}</a>{% endif %}
 </div>
 </aside>
 <div class="backdrop" onclick="toggleNav(false)"></div>
 <div class="main-col">
 <header class="topbar">
-<button type="button" class="icon-btn menu-btn" aria-label="Open menu" onclick="toggleNav(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-<div class="crumbs"><span>{{ school }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><b>{{ {'today':'Today','history':'History','students':'Students','export':'Export','settings':'Settings'}[active] }}</b></div>
-<div class="clock" title="University time ({{ cfg.timezone }})"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="clock"></span></div>
+<button type="button" class="icon-btn menu-btn" aria-label="{{ _('Open menu') }}" onclick="toggleNav(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<div class="crumbs"><span>{{ school }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><b>{{ _({'today':'Today','history':'History','students':'Students','export':'Export','settings':'Settings'}[active]) }}</b></div>
+<div class="clock" title="{{ _('University time') }} ({{ cfg.timezone }})"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="clock"></span></div>
+<div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
+<button type="button" class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="{{ _('Dark mode') }}" title="{{ _('Dark mode') }} / {{ _('Light mode') }}"><svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
 {% if g.get('admin') %}<div class="user-menu">
 <button type="button" class="user-btn" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(this)"><b>{{ g.admin.username[:1] }}</b><span>{{ g.admin.username }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
 <div class="menu-pop" id="user-pop">
-<div class="mp-head"><b>{{ g.admin.username }}</b>Administrator</div>
-<a href="{{ url_for('settings') }}#admins">Change password</a>
-<a href="{{ url_for('logout') }}" class="danger">Log out</a>
+<div class="mp-head"><b>{{ g.admin.username }}</b>{{ _('Administrator') }}</div>
+<a href="{{ url_for('settings') }}#admins">{{ _('Change password') }}</a>
+<a href="{{ url_for('logout') }}" class="danger">{{ _('Log out') }}</a>
 </div></div>
-{% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}
+{% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">{{ _('Admin login') }}</a>{% endif %}
 </header>
 <main>
 {% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
@@ -785,114 +967,120 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 <dialog class="modal sm" id="confirm-dlg" aria-labelledby="confirm-title">
 <div class="m-b" style="padding-top:24px">
 <div class="danger-ic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
-<h2 id="confirm-title" style="margin-bottom:6px">Are you sure?</h2><p class="mute" id="confirm-text" style="margin:0"></p></div>
-<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">Cancel</button><button type="button" class="danger" id="confirm-ok">Confirm</button></div>
+<h2 id="confirm-title" style="margin-bottom:6px">{{ _('Are you sure?') }}</h2><p class="mute" id="confirm-text" style="margin:0"></p></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button type="button" class="danger" id="confirm-ok">{{ _('Confirm') }}</button></div>
 </dialog>
 
 <script>
+
+function toggleTheme(){const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}}
 function toggleNav(open){document.getElementById('shell').classList.toggle('nav-open', open);}
 function toggleUserMenu(btn){const p=document.getElementById('user-pop');const o=!p.classList.contains('open');p.classList.toggle('open',o);btn.setAttribute('aria-expanded',o);}
 document.addEventListener('click',e=>{const p=document.getElementById('user-pop');if(p&&!e.target.closest('.user-menu'))p.classList.remove('open');});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){toggleNav(false);const p=document.getElementById('user-pop');if(p)p.classList.remove('open');}});
 (function clock(){const el=document.getElementById('clock');if(!el)return;
-  const f=new Intl.DateTimeFormat('en-GB',{timeZone:{{ cfg.timezone|tojson }},weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  const tick=()=>{try{el.textContent=f.format(new Date());}catch(e){}};tick();setInterval(tick,15000);})();
+  const o={timeZone:{{ cfg.timezone|tojson }},weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'};
+  const mk=l=>{try{const f=new Intl.DateTimeFormat(l,o);return f.format(new Date())?f:null}catch(e){return null}};
+  const f=mk({{ ('km-KH' if g.get('lang') == 'km' else 'en-GB')|tojson }})||mk('en-GB');
+  const tick=()=>{try{el.textContent=f.format(new Date());}catch(e){}};if(f){tick();setInterval(tick,15000);}})();
 /* Forms with data-confirm="message" ask in a dialog before submitting. */
 document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f.dataset.confirmed)return;e.preventDefault();
-  const d=document.getElementById('confirm-dlg');document.getElementById('confirm-title').textContent=f.dataset.confirmTitle||'Are you sure?';
+  const d=document.getElementById('confirm-dlg');document.getElementById('confirm-title').textContent=f.dataset.confirmTitle||T['Are you sure?'];
   document.getElementById('confirm-text').textContent=f.dataset.confirm;const ok=document.getElementById('confirm-ok');
-  ok.textContent=f.dataset.confirmButton||'Confirm';ok.onclick=()=>{f.dataset.confirmed='1';d.close();f.requestSubmit?f.requestSubmit():f.submit();};d.showModal();});
+  ok.textContent=f.dataset.confirmButton||T['Confirm'];ok.onclick=()=>{f.dataset.confirmed='1';d.close();f.requestSubmit?f.requestSubmit():f.submit();};d.showModal();});
 </script>
 {% else %}
-<div class="auth"><div class="panel">
+<div class="auth"><div class="auth-tools"><div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
+<button type="button" class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="{{ _('Dark mode') }}" title="{{ _('Dark mode') }} / {{ _('Light mode') }}"><svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div><div class="panel">
 {% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
 {% block auth %}{% endblock %}
 </div></div>
+<script>function toggleTheme(){const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}}</script>
 {% endif %}
 </body></html>""",
 
-"setup.html": """{% extends 'base.html' %}{% block title %}Set up{% endblock %}{% block auth %}
-<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>Attendance<small>First-time setup</small></span></p>
-<h1 style="font-size:22px;margin:0 0 6px">Create the admin account</h1>
-<p class="mute" style="margin:0 0 20px">You only do this once. After that, this page is closed and admins sign in with the account below.</p>
+"setup.html": """{% extends 'base.html' %}{% block title %}{{ _('Set up') }}{% endblock %}{% block auth %}
+<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ _('Attendance') }}<small>{{ _('First-time setup') }}</small></span></p>
+<h1 style="font-size:22px;margin:0 0 6px">{{ _('Create the admin account') }}</h1>
+<p class="mute" style="margin:0 0 20px">{{ _('You only do this once. After that, this page is closed and admins sign in with the account below.') }}</p>
 <form method="post">
-<div class="field"><label for="school_name">University name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
-<div class="field"><label for="username">Username</label><input id="username" name="username" required autocomplete="username" value="admin"></div>
-<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
-<div class="field"><label for="password2">Repeat password</label><input id="password2" type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
-<button style="width:100%;margin-top:6px">Create account</button></form>{% endblock %}""",
+<div class="field"><label for="school_name">{{ _('University name') }}</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="username">{{ _('Username') }}</label><input id="username" name="username" required autocomplete="username" value="admin"></div>
+<div class="field"><label for="password">{{ _('Password') }}</label><input id="password" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="hint">{{ _('At least 8 characters.') }}</div></div>
+<div class="field"><label for="password2">{{ _('Repeat password') }}</label><input id="password2" type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
+<button style="width:100%;margin-top:6px">{{ _('Create account') }}</button></form>{% endblock %}""",
 
-"login.html": """{% extends 'base.html' %}{% block title %}Admin login{% endblock %}{% block auth %}
-<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>Attendance</small></span></p>
-<h1 style="font-size:20px;margin:0 0 4px">Admin login</h1>
-<p class="mute" style="margin:0 0 22px">Sign in to manage students and settings.</p>
+"login.html": """{% extends 'base.html' %}{% block title %}{{ _('Admin login') }}{% endblock %}{% block auth %}
+<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>{{ _('Attendance') }}</small></span></p>
+<h1 style="font-size:20px;margin:0 0 4px">{{ _('Admin login') }}</h1>
+<p class="mute" style="margin:0 0 22px">{{ _('Sign in to manage students and settings.') }}</p>
 <form method="post">
-<div class="field"><label for="username">Username</label><input id="username" name="username" required autofocus autocomplete="username"></div>
-<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
-<button style="width:100%;margin-top:6px">Log in</button></form>
-<p style="margin:18px 0 0;text-align:center"><a href="{{ url_for('today') }}">View today's attendance without logging in</a></p>{% endblock %}""",
+<div class="field"><label for="username">{{ _('Username') }}</label><input id="username" name="username" required autofocus autocomplete="username"></div>
+<div class="field"><label for="password">{{ _('Password') }}</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
+<button style="width:100%;margin-top:6px">{{ _('Log in') }}</button></form>
+<p style="margin:18px 0 0;text-align:center"><a href="{{ url_for('today') }}">{{ _("View today's attendance without logging in") }}</a></p>{% endblock %}""",
 
 "hero.html": """<div class="page-h">
-<div><h1>{{ 'Today' if active == 'today' else 'Attendance report' }}</h1><p>{{ day_label }}</p></div>
+<div><h1>{{ _('Today') if active == 'today' else _('Attendance report') }}</h1><p>{{ day_label }}</p></div>
 {% if active == 'history' %}<form class="row" method="get">
-<input aria-label="Date" type="date" name="date" value="{{ day }}" onchange="this.form.submit()" style="width:auto">
-{% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">Download CSV</a>{% endif %}
+<input aria-label="{{ _('Date') }}" type="date" name="date" value="{{ day }}" onchange="this.form.submit()" style="width:auto">
+{% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">{{ _('Download CSV') }}</a>{% endif %}
 </form>{% endif %}
 </div>
 {% if counts.total %}
 <section class="panel summary">
-<div><p class="sum-label">{{ 'Arrived' if past else 'Arrived so far' }}</p>
-<p class="sum-big num">{{ counts.present + counts.late }}<span>of {{ counts.total }} students</span></p>
-<div class="meter" role="img" aria-label="{{ counts.present }} on time, {{ counts.late }} late, {{ counts.absent }} absent">
+<div><p class="sum-label">{{ _('Arrived') if past else _('Arrived so far') }}</p>
+<p class="sum-big num">{{ counts.present + counts.late }}<span>{{ _('of {n} students', n=counts.total) }}</span></p>
+<div class="meter" role="img" aria-label="{{ _('On time') }} {{ counts.present }}, {{ _('Late') }} {{ counts.late }}, {{ _('Absent') }} {{ counts.absent }}">
 <span class="s-ok" style="width:{{ 100 * counts.present / counts.total }}%"></span><span class="s-late" style="width:{{ 100 * counts.late / counts.total }}%"></span><span class="s-bad" style="width:{{ 100 * counts.absent / counts.total }}%"></span></div></div>
-<div><p class="sum-label"><i style="background:var(--ok-bar)"></i>On time</p><p class="sum-big num">{{ counts.present }}</p><p class="sum-pct num">{{ (100 * counts.present / counts.total)|round|int }}%</p></div>
-<div><p class="sum-label"><i style="background:var(--late-bar)"></i>Late</p><p class="sum-big num">{{ counts.late }}</p><p class="sum-pct num">{{ (100 * counts.late / counts.total)|round|int }}%</p></div>
-<div><p class="sum-label"><i style="background:var(--bad-bar)"></i>Absent</p><p class="sum-big num">{{ counts.absent }}</p><p class="sum-pct num">{{ (100 * counts.absent / counts.total)|round|int }}%</p></div>
+<div><p class="sum-label"><i style="background:var(--ok-bar)"></i>{{ _('On time') }}</p><p class="sum-big num">{{ counts.present }}</p><p class="sum-pct num">{{ (100 * counts.present / counts.total)|round|int }}%</p></div>
+<div><p class="sum-label"><i style="background:var(--late-bar)"></i>{{ _('Late') }}</p><p class="sum-big num">{{ counts.late }}</p><p class="sum-pct num">{{ (100 * counts.late / counts.total)|round|int }}%</p></div>
+<div><p class="sum-label"><i style="background:var(--bad-bar)"></i>{{ _('Absent') }}</p><p class="sum-big num">{{ counts.absent }}</p><p class="sum-pct num">{{ (100 * counts.absent / counts.total)|round|int }}%</p></div>
 </section>
-{% else %}<div class="panel empty-state"><p style="margin:0 0 12px;font-size:16px;color:var(--ink)">No students registered yet</p>
-{% if g.admin %}<a class="btn" href="{{ url_for('students') }}">Register students</a>{% else %}<p class="mute" style="margin:0">An admin needs to register the students' cards first.</p>{% endif %}</div>
+{% else %}<div class="panel empty-state"><p style="margin:0 0 12px;font-size:16px;color:var(--ink)">{{ _('No students registered yet') }}</p>
+{% if g.admin %}<a class="btn" href="{{ url_for('students') }}">{{ _('Register students') }}</a>{% else %}<p class="mute" style="margin:0">{{ _("An admin needs to register the students' cards first.") }}</p>{% endif %}</div>
 {% endif %}""",
 
 "classes.html": """{% if groups %}<div class="panel">
 {% for g_name, g_rows in groups %}<section class="cls">
-<div class="cls-h"><h2>{{ g_name }}</h2><span class="badge num">{{ g_rows|rejectattr('status','equalto','Absent')|list|length }} of {{ g_rows|length }} in</span></div>
+<div class="cls-h"><h2>{{ g_name }}</h2><span class="badge num">{{ _('{a} of {b} in', a=g_rows|rejectattr('status','equalto','Absent')|list|length, b=g_rows|length) }}</span></div>
 <div class="tw"><table class="roll">
 <colgroup><col><col style="width:110px"><col class="hide-sm" style="width:110px"><col style="width:120px"></colgroup>
-<thead><tr><th>Student</th><th>Arrived</th><th class="hide-sm">Left</th><th>Status</th></tr></thead>
+<thead><tr><th>{{ _('Student') }}</th><th>{{ _('Time in') }}</th><th class="hide-sm">{{ _('Time out') }}</th><th>{{ _('Status') }}</th></tr></thead>
 <tbody>{% for r in g_rows %}<tr>
 <td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.name[:1] }}</span><div>{{ r.name }}{% if r.student_code %}<small>{{ r.student_code }}</small>{% endif %}</div></div></td>
 <td class="t{{ ' empty' if not r.check_in }}">{{ r.check_in[:5] if r.check_in else '—' }}</td>
 <td class="t hide-sm{{ ' empty' if not r.check_out }}">{{ r.check_out[:5] if r.check_out else '—' }}</td>
-<td><span class="pill p-{{ r.status }}">{{ 'On time' if r.status == 'Present' else r.status }}</span></td>
+<td><span class="pill p-{{ r.status }}">{{ _('On time') if r.status == 'Present' else _(r.status) }}</span></td>
 </tr>{% endfor %}</tbody></table></div></section>{% endfor %}
 </div>{% endif %}""",
 
-"today.html": """{% extends 'base.html' %}{% block title %}Today{% endblock %}{% block body %}
+"today.html": """{% extends 'base.html' %}{% block title %}{{ _('Today') }}{% endblock %}{% block body %}
 {% include 'hero.html' %}
 <div class="layout">
 <div>{% include 'classes.html' %}</div>
 <aside class="stack-gap">
 <div class="panel">
-<div class="panel-h"><h2>Arrivals</h2><span class="live" id="live"><i></i><span>Live</span></span></div>
-<ul class="feed" id="feed"><li><span></span><span class="mute">Loading…</span><span></span></li></ul>
+<div class="panel-h"><h2>{{ _('Recent scans') }}</h2><span class="live" id="live"><i></i><span>{{ _('Live') }}</span></span></div>
+<ul class="feed" id="feed"><li><span></span><span class="mute">{{ _('Loading…') }}</span><span></span></li></ul>
 </div>
 {% if g.admin %}
-<div class="panel"><div class="panel-h"><h2>Try a card</h2></div><div class="panel-b">
+<div class="panel"><div class="panel-h"><h2>{{ _('Try a card') }}</h2></div><div class="panel-b">
 <form class="row" method="post" action="{{ url_for('simulate') }}">
-<div class="grow"><label for="uid" class="mute" style="font-weight:400">Card UID, without a reader</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div><button>Scan</button></form>
-{% if last_reply %}<div class="result">Reader would show: <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ last_reply.split('|')[0] }}</span></div>{% endif %}
+<div class="grow"><label for="uid" class="mute" style="font-weight:400">{{ _('Card UID, without a reader') }}</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div><button>{{ _('Scan') }}</button></form>
+{% if last_reply %}<div class="result">{{ _('Reader would show:') }} <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ _({'IN':'In','OUT':'Out','INFO':'Again','DENY':'Denied'}.get(last_reply.split('|')[0], 'Denied')) }}</span></div>{% endif %}
 </div></div>
 <div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
-<p class="mute" style="margin:0 0 12px">{% if tg_ok %}Messages go to the lecturer group, and to students who have a chat ID.{% else %}Not set up yet. Add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
+<p class="mute" style="margin:0 0 12px">{% if tg_ok %}{{ _('Messages go to the lecturer group, and to students who have a chat ID.') }}{% else %}{{ _('Not set up yet. Add the bot token and chat ID in') }} <a href="{{ url_for('settings') }}">{{ _('Settings') }}</a>.{% endif %}
 {% if serial_text %}<br>Arduino UNO: {{ serial_text }}{% endif %}</p>
-<form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">Send test message</button></form>
+<form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">{{ _('Send test message') }}</button></form>
 </div></div>
 {% endif %}
 </aside></div>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const LABEL = {IN:'In', OUT:'Out', INFO:'Again', DENY:'Denied'};
+const LABEL = {IN:T['In'], OUT:T['Out'], INFO:T['Again'], DENY:T['Denied']};
 async function refresh(){
   const live = document.getElementById('live');
   try{
@@ -902,74 +1090,74 @@ async function refresh(){
     document.getElementById('feed').innerHTML = data.length ? data.map(s => {
       let who;
       if (s.name) who = esc(s.name);
-      else if (s.uid) who = `Unknown card<small><span class="uid">${esc(s.uid)}</span> · <a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">Register</a></small>`;
-      else who = '<span class="mute">Unknown card</span>';
+      else if (s.uid) who = `${T['Unknown card']}<small><span class="uid">${esc(s.uid)}</span> · <a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">${T['Register']}</a></small>`;
+      else who = `<span class="mute">${T['Unknown card']}</span>`;
       return `<li><span class="time">${esc(s.time.slice(0,5))}</span><span class="nm">${who}</span><span class="pill p-${esc(s.result)}">${LABEL[s.result] || esc(s.result)}</span></li>`;
-    }).join('') : '<li style="display:block" class="mute">No cards scanned yet today.</li>';
-    live.className = 'live'; live.lastElementChild.textContent = 'Live';
-  }catch(e){ live.className = 'live off'; live.lastElementChild.textContent = 'Offline'; }
+    }).join('') : `<li style="display:block" class="mute">${T['No cards scanned yet today.']}</li>`;
+    live.className = 'live'; live.lastElementChild.textContent = T['Live'];
+  }catch(e){ live.className = 'live off'; live.lastElementChild.textContent = T['Offline']; }
 }
 refresh(); setInterval(refresh, 8000);
 </script>{% endblock %}""",
 
-"students.html": """{% extends 'base.html' %}{% block title %}Students{% endblock %}{% block body %}
-<div class="page-h"><div><h1>Students</h1><p>{{ rows|length }} registered</p></div>
-<button type="button" onclick="openStudent()"><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg>Add student</button></div>
+"students.html": """{% extends 'base.html' %}{% block title %}{{ _('Students') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Students') }}</h1><p>{{ _('{n} registered', n=rows|length) }}</p></div>
+<button type="button" onclick="openStudent()"><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg>{{ _('Add student') }}</button></div>
 
 {% if unknown %}<div class="panel notice">
-<p><b>{{ unknown|length }} unknown card{{ 's' if unknown|length != 1 }}</b> scanned recently. Click one to register it:</p>
-<div class="chips">{% for u in unknown %}<button type="button" class="chip" onclick="openStudent({uid: '{{ u.uid }}'})" title="Last scanned {{ u.last[:16]|replace('T',' ') }}">{{ u.uid }}</button>{% endfor %}</div>
+<p>{{ _('Unknown cards scanned recently: {n}. Click one to register it.', n=unknown|length) }}</p>
+<div class="chips">{% for u in unknown %}<button type="button" class="chip" onclick="openStudent({uid: '{{ u.uid }}'})" title="{{ _('Last scanned {t}', t=u.last[:16]|replace('T',' ')) }}">{{ u.uid }}</button>{% endfor %}</div>
 </div>{% endif %}
 
 <div class="panel">
 {% if rows %}
 <div class="toolbar">
 <label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-<input id="q" type="search" placeholder="Search by name, student ID or card UID" aria-label="Search students" oninput="filterRows()"></label>
-<select id="fm" aria-label="Filter by major" onchange="filterRows()"><option value="">All majors</option>{% for m in majors %}<option>{{ m }}</option>{% endfor %}</select>
-<select id="fy" aria-label="Filter by year" onchange="filterRows()"><option value="">All years</option>{% for y in range(1, 7) %}<option value="{{ y }}">Year {{ y }}</option>{% endfor %}</select>
+<input id="q" type="search" placeholder="{{ _('Search by name, student ID or card UID') }}" aria-label="{{ _('Search students') }}" oninput="filterRows()"></label>
+<select id="fm" aria-label="{{ _('Filter by major') }}" onchange="filterRows()"><option value="">{{ _('All majors') }}</option>{% for m in majors %}<option>{{ m }}</option>{% endfor %}</select>
+<select id="fy" aria-label="{{ _('Filter by year') }}" onchange="filterRows()"><option value="">{{ _('All years') }}</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select>
 </div>
 <div class="tw"><table>
-<thead><tr><th>Student</th><th>Major</th><th>Year</th><th class="hide-sm">Card UID</th><th class="hide-sm">Telegram</th><th style="width:96px"></th></tr></thead>
+<thead><tr><th>{{ _('Student') }}</th><th>{{ _('Major') }}</th><th>{{ _('Year') }}</th><th class="hide-sm">{{ _('Card UID') }}</th><th class="hide-sm">Telegram</th><th style="width:96px"></th></tr></thead>
 <tbody id="rows">{% for s in rows %}<tr data-major="{{ s.major or '' }}" data-year="{{ s.year or '' }}" data-q="{{ (s.name ~ ' ' ~ (s.student_code or '') ~ ' ' ~ s.uid)|lower }}">
 <td><div class="who"><span class="av" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
 <td>{{ s.major or '—' }}</td><td>{{ s.year or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
-<td class="hide-sm">{{ 'Yes' if s.chat_id else '—' }}</td>
+<td class="hide-sm">{{ _('Yes') if s.chat_id else '—' }}</td>
 <td><div class="actions" style="gap:2px">
-<button type="button" class="icon-act" title="Edit" aria-label="Edit {{ s.name }}" onclick='openStudent({{ {"id": s.id, "uid": s.uid, "name": s.name, "student_code": s.student_code or "", "major": s.major or "", "year": s.year or "", "chat_id": s.chat_id or ""}|tojson }})'><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
-<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" data-confirm-title="Delete {{ s.name }}?" data-confirm="This also deletes all of their attendance records. This can't be undone." data-confirm-button="Delete student">
-<button class="icon-act del" title="Delete" aria-label="Delete {{ s.name }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
+<button type="button" class="icon-act" title="{{ _('Edit') }}" aria-label="{{ _('Edit') }} {{ s.name }}" onclick='openStudent({{ {"id": s.id, "uid": s.uid, "name": s.name, "student_code": s.student_code or "", "major": s.major or "", "year": s.year or "", "chat_id": s.chat_id or ""}|tojson }})'><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+<form method="post" action="{{ url_for('delete_student', sid=s.id) }}" data-confirm-title="{{ _('Delete {name}?', name=s.name) }}" data-confirm="{{ _("This also deletes all of their attendance records. This can't be undone.") }}" data-confirm-button="{{ _('Delete student') }}">
+<button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ s.name }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
 </div></td></tr>{% endfor %}</tbody></table></div>
-<p class="empty-state" id="no-match" hidden>No students match your search.</p>
-{% else %}<div class="empty-state"><p style="margin:0 0 14px;color:var(--ink);font-size:16px">No students yet</p>
-<p style="margin:0 0 16px">Tap a new card on the reader, or add a student by hand.</p><button type="button" onclick="openStudent()">Add student</button></div>{% endif %}
+<p class="empty-state" id="no-match" hidden>{{ _('No students match your search.') }}</p>
+{% else %}<div class="empty-state"><p style="margin:0 0 14px;color:var(--ink);font-size:16px">{{ _('No students yet') }}</p>
+<p style="margin:0 0 16px">{{ _('Tap a new card on the reader, or add a student by hand.') }}</p><button type="button" onclick="openStudent()">{{ _('Add student') }}</button></div>{% endif %}
 </div>
 
 <dialog class="modal" id="student-dlg" aria-labelledby="sd-title">
 <form method="post" action="{{ url_for('save_student') }}">
-<div class="m-h"><div><h2 id="sd-title">Add student</h2><p id="sd-sub">Register a new RFID card.</p></div>
-<button type="button" class="icon-btn m-x" aria-label="Close" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-h"><div><h2 id="sd-title">{{ _('Add student') }}</h2><p id="sd-sub">{{ _('Register a new RFID card.') }}</p></div>
+<button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <div class="m-b">
 <input type="hidden" name="id" id="sd-id">
 <div class="f2">
-<div class="full"><label for="sd-name">Full name</label><input id="sd-name" name="name" required placeholder="សុខា Sokha"><div class="hint">Write Khmer and Latin. The reader's screen only shows the Latin part.</div></div>
-<div><label for="sd-uid">Card UID</label><input id="sd-uid" name="uid" class="mono" required placeholder="31C1BA75"></div>
-<div><label for="sd-code">Student ID</label><input id="sd-code" name="student_code" placeholder="CS24001"></div>
-<div><label for="sd-major">Major</label><input id="sd-major" name="major" list="majors" placeholder="Computer Science">
+<div class="full"><label for="sd-name">{{ _('Full name') }}</label><input id="sd-name" name="name" required placeholder="សុខា Sokha"><div class="hint">{{ _("Write Khmer and Latin. The reader's screen only shows the Latin part.") }}</div></div>
+<div><label for="sd-uid">{{ _('Card UID') }}</label><input id="sd-uid" name="uid" class="mono" required placeholder="31C1BA75"></div>
+<div><label for="sd-code">{{ _('Student ID') }}</label><input id="sd-code" name="student_code" placeholder="CS24001"></div>
+<div><label for="sd-major">{{ _('Major') }}</label><input id="sd-major" name="major" list="majors" placeholder="Computer Science">
 <datalist id="majors">{% for m in majors %}<option value="{{ m }}">{% endfor %}</datalist></div>
-<div><label for="sd-year">Year</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">Year {{ y }}</option>{% endfor %}</select></div>
-<div class="full"><label for="sd-chat">Student's Telegram chat ID</label><input id="sd-chat" name="chat_id" placeholder="Optional"><div class="hint">If set, the student also gets their own check-in and check-out messages.</div></div>
+<div><label for="sd-year">{{ _('Year') }}</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select></div>
+<div class="full"><label for="sd-chat">{{ _("Student's Telegram chat ID") }}</label><input id="sd-chat" name="chat_id" placeholder="{{ _('Optional') }}"><div class="hint">{{ _('If set, the student also gets their own check-in and check-out messages.') }}</div></div>
 </div></div>
-<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">Cancel</button><button id="sd-save">Add student</button></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button id="sd-save">{{ _('Add student') }}</button></div>
 </form></dialog>
 
 <script>
 function openStudent(s){
   s = s || {};
   const d = document.getElementById('student-dlg'), edit = !!s.id;
-  document.getElementById('sd-title').textContent = edit ? 'Edit student' : 'Add student';
-  document.getElementById('sd-sub').textContent = edit ? s.name : (s.uid ? 'Register card ' + s.uid + '.' : 'Register a new RFID card.');
-  document.getElementById('sd-save').textContent = edit ? 'Save changes' : 'Add student';
+  document.getElementById('sd-title').textContent = edit ? T['Edit student'] : T['Add student'];
+  document.getElementById('sd-sub').textContent = edit ? s.name : (s.uid ? T['Register card {uid}.'].replace('{uid}', s.uid) : T['Register a new RFID card.']);
+  document.getElementById('sd-save').textContent = edit ? T['Save changes'] : T['Add student'];
   for (const [k, id] of [['id','sd-id'],['uid','sd-uid'],['name','sd-name'],['student_code','sd-code'],['major','sd-major'],['year','sd-year'],['chat_id','sd-chat']])
     document.getElementById(id).value = s[k] ?? '';
   d.showModal();
@@ -989,79 +1177,79 @@ function filterRows(){
 {% elif prefill %}openStudent({uid: {{ prefill|tojson }}});{% endif %}
 </script>{% endblock %}""",
 
-"history.html": """{% extends 'base.html' %}{% block title %}History{% endblock %}{% block body %}
+"history.html": """{% extends 'base.html' %}{% block title %}{{ _('History') }}{% endblock %}{% block body %}
 {% include 'hero.html' %}
 {% include 'classes.html' %}{% endblock %}""",
 
-"export.html": """{% extends 'base.html' %}{% block title %}Export{% endblock %}{% block body %}
-<div class="page-h"><div><h1>Export to Excel</h1></div></div>
+"export.html": """{% extends 'base.html' %}{% block title %}{{ _('Export') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Export to Excel') }}</h1></div></div>
 <div class="panel" style="max-width:640px"><div class="panel-b">
 <form class="row" method="get" action="{{ url_for('export_csv') }}">
-<div><label for="start">From</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
-<div><label for="end">To</label><input id="end" type="date" name="end" value="{{ end }}" required></div>
-<button>Download CSV</button></form>
-<p class="mute" style="margin:16px 0 0">One row per student per day, including absences. The file opens directly in Excel with Khmer names shown correctly.</p>
+<div><label for="start">{{ _('From') }}</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
+<div><label for="end">{{ _('To') }}</label><input id="end" type="date" name="end" value="{{ end }}" required></div>
+<button>{{ _('Download CSV') }}</button></form>
+<p class="mute" style="margin:16px 0 0">{{ _('One row per student per day, including absences. The file opens directly in Excel with Khmer names shown correctly.') }}</p>
 </div></div>{% endblock %}""",
 
-"settings.html": """{% extends 'base.html' %}{% block title %}Settings{% endblock %}{% block body %}
-<div class="page-h"><div><h1>Settings</h1></div></div>
+"settings.html": """{% extends 'base.html' %}{% block title %}{{ _('Settings') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Settings') }}</h1></div></div>
 <div class="cols">
 <div class="stack-gap">
-<div class="panel"><div class="panel-h"><h2>University and rules</h2></div><div class="panel-b">
+<div class="panel"><div class="panel-h"><h2>{{ _('University and rules') }}</h2></div><div class="panel-b">
 <form method="post" action="{{ url_for('save_general') }}">
-<div class="field"><label for="school_name">University name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="school_name">{{ _('University name') }}</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
 <div class="fgrid" style="margin-bottom:14px">
-<div><label for="late_after">Late after</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">24-hour time, e.g. 07:30</div></div>
-<div><label for="timezone">Time zone</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">e.g. Asia/Phnom_Penh</div></div>
-<div><label for="co">Earliest check-out</label><input id="co" type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"><div class="hint">Minutes after arriving</div></div>
-<div><label for="cd">Ignore repeat taps</label><input id="cd" type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"><div class="hint">Seconds</div></div>
+<div><label for="late_after">{{ _('Late after') }}</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">{{ _('24-hour time, e.g. 07:30') }}</div></div>
+<div><label for="timezone">{{ _('Time zone') }}</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">{{ _('e.g. Asia/Phnom_Penh') }}</div></div>
+<div><label for="co">{{ _('Earliest check-out') }}</label><input id="co" type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"><div class="hint">{{ _('Minutes after arriving') }}</div></div>
+<div><label for="cd">{{ _('Ignore repeat taps') }}</label><input id="cd" type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"><div class="hint">{{ _('Seconds') }}</div></div>
 </div>
-<button>Save</button></form></div></div>
+<button>{{ _('Save') }}</button></form></div></div>
 
 <div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
 <form method="post" action="{{ url_for('save_telegram') }}">
 <div class="field"><label for="tok">Bot token</label><input id="tok" type="password" name="telegram_bot_token" autocomplete="off"
- placeholder="{{ 'Saved, ends in ' ~ cfg.telegram_bot_token[-4:] ~ '. Leave empty to keep it.' if cfg.telegram_bot_token else 'From @BotFather, e.g. 123456789:AAH…' }}">
-{% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> Remove the saved token</label>{% endif %}</div>
-<div class="field"><label for="chat">Lecturer or department group chat ID</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
-<div class="row"><button>Save</button></div></form>
-<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">Send test message</button></form>
+ placeholder="{{ _('Saved, ends in {x}. Leave empty to keep it.', x=cfg.telegram_bot_token[-4:]) if cfg.telegram_bot_token else _('From @BotFather, e.g. 123456789:AAH…') }}">
+{% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> {{ _('Remove the saved token') }}</label>{% endif %}</div>
+<div class="field"><label for="chat">{{ _('Lecturer or department group chat ID') }}</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<div class="row"><button>{{ _('Save') }}</button></div></form>
+<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">{{ _('Send test message') }}</button></form>
 </div></div>
 </div>
 
 <div class="stack-gap">
-<div class="panel"><div class="panel-h"><h2>Device key</h2></div><div class="panel-b">
-<p class="mute" style="margin:0 0 12px">Readers use this key to send scans. Copy it into <span class="mono">API_KEY</span> in the ESP32 sketch, or pass it to <span class="mono">bridge.py --key</span> for the Arduino UNO.</p>
-<form method="post" action="{{ url_for('save_device_key') }}" data-confirm-title="Save the new device key?" data-confirm="Readers using the old key stop working until you put the new key in the ESP32 sketch and the UNO bridge." data-confirm-button="Save key">
-<div class="field"><input id="apikey" name="device_api_key" class="key" required minlength="8" value="{{ cfg.device_api_key }}" aria-label="Device key"></div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Device key') }}</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">{{ _('Readers use this key to send scans. Copy it into {a} in the ESP32 sketch, or pass it to {b} for the Arduino UNO.', a='<span class="mono">API_KEY</span>', b='<span class="mono">bridge.py --key</span>')|safe }}</p>
+<form method="post" action="{{ url_for('save_device_key') }}" data-confirm-title="{{ _('Save the new device key?') }}" data-confirm="{{ _('Readers using the old key stop working until you put the new key in the ESP32 sketch and the UNO bridge.') }}" data-confirm-button="{{ _('Save key') }}">
+<div class="field"><input id="apikey" name="device_api_key" class="key" required minlength="8" value="{{ cfg.device_api_key }}" aria-label="{{ _('Device key') }}"></div>
 <div class="row">
-<button type="button" class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('apikey').value);this.textContent='Copied'">Copy</button>
-<button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">New key</button>
-<button>Save</button></div></form></div></div>
+<button type="button" class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('apikey').value);this.textContent=T['Copied']">{{ _('Copy') }}</button>
+<button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">{{ _('New key') }}</button>
+<button>{{ _('Save') }}</button></div></form></div></div>
 
-<div class="panel" id="admins"><div class="panel-h"><h2>Admins</h2></div>
-<table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">(you)</span>{% endif %}</td><td class="mute">Since {{ a.created_at[:10] }}</td>
-<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" data-confirm-title="Remove admin {{ a.username }}?" data-confirm="They will no longer be able to log in." data-confirm-button="Remove"><button class="link-danger">Remove</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<div class="panel" id="admins"><div class="panel-h"><h2>{{ _('Admins') }}</h2></div>
+<table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">{{ _('(you)') }}</span>{% endif %}</td><td class="mute">{{ _('Since {d}', d=a.created_at[:10]) }}</td>
+<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" data-confirm-title="{{ _('Remove admin {u}?', u=a.username) }}" data-confirm="{{ _('They will no longer be able to log in.') }}" data-confirm-button="{{ _('Remove') }}"><button class="link-danger">{{ _('Remove') }}</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <div class="panel-b" style="border-top:1px solid var(--line-2)">
 <form method="post" action="{{ url_for('add_admin') }}">
-<label>Add an admin</label>
-<div class="row"><div class="grow"><input name="username" placeholder="Username" required autocomplete="off" aria-label="New admin username"></div>
-<div class="grow"><input type="password" name="password" placeholder="Password, 8+ characters" required minlength="8" autocomplete="new-password" aria-label="New admin password"></div>
-<button>Add</button></div></form>
+<label>{{ _('Add an admin') }}</label>
+<div class="row"><div class="grow"><input name="username" placeholder="{{ _('Username') }}" required autocomplete="off" aria-label="{{ _('Add an admin') }}: {{ _('Username') }}"></div>
+<div class="grow"><input type="password" name="password" placeholder="{{ _('Password, 8+ characters') }}" required minlength="8" autocomplete="new-password" aria-label="{{ _('Add an admin') }}: {{ _('Password') }}"></div>
+<button>{{ _('Add') }}</button></div></form>
 <form method="post" action="{{ url_for('change_password') }}" style="margin-top:18px">
-<label>Change your password</label>
-<div class="row"><div class="grow"><input type="password" name="current" placeholder="Current password" required autocomplete="current-password" aria-label="Current password"></div>
-<div class="grow"><input type="password" name="new" placeholder="New password" required minlength="8" autocomplete="new-password" aria-label="New password"></div>
-<button>Change</button></div></form>
+<label>{{ _('Change your password') }}</label>
+<div class="row"><div class="grow"><input type="password" name="current" placeholder="{{ _('Current password') }}" required autocomplete="current-password" aria-label="{{ _('Current password') }}"></div>
+<div class="grow"><input type="password" name="new" placeholder="{{ _('New password') }}" required minlength="8" autocomplete="new-password" aria-label="{{ _('New password') }}"></div>
+<button>{{ _('Change') }}</button></div></form>
 </div></div>
 
-{% if not on_vercel %}<div class="panel"><div class="panel-h"><h2>Arduino UNO on this computer</h2></div><div class="panel-b">
+{% if not on_vercel %}<div class="panel"><div class="panel-h"><h2>{{ _('Arduino UNO on this computer') }}</h2></div><div class="panel-b">
 <form method="post" action="{{ url_for('save_serial') }}">
 <div class="fgrid" style="margin-bottom:14px">
-<div><label for="sp">Serial port</label><input id="sp" name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3"><div class="hint">Leave empty if no UNO is plugged in</div></div>
+<div><label for="sp">{{ _('Serial port') }}</label><input id="sp" name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3"><div class="hint">{{ _('Leave empty if no UNO is plugged in') }}</div></div>
 <div><label for="sb">Baud</label><input id="sb" type="number" name="serial_baud" value="{{ cfg.serial_baud }}"></div>
 </div>
-<button>Save</button><p class="hint">Restart python app.py after changing this.</p></form></div></div>{% endif %}
+<button>{{ _('Save') }}</button><p class="hint">{{ _('Restart python app.py after changing this.') }}</p></form></div></div>{% endif %}
 </div></div>{% endblock %}""",
 }
 
@@ -1095,12 +1283,16 @@ except Exception as e:  # e.g. database unreachable; retried on first request
 
 # Anyone can VIEW today's attendance and history. Everything that changes data,
 # shows card UIDs / settings, or exports files needs an admin login.
-PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static",
+PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static", "set_lang",
                     "today", "history", "api_scans"}
+
+
+app.jinja_env.globals["_"] = _
 
 
 @app.before_request
 def load_user():
+    g.lang = request.cookies.get("lang") if request.cookies.get("lang") in LANGS else "en"
     g.admin = None
     if request.endpoint in ("api_scan", "api_ping"):
         return  # devices: no session / settings needed here
@@ -1121,8 +1313,8 @@ def load_user():
 def inject_globals():
     warn = ""
     if ON_VERCEL and not USE_PG:
-        warn = ("DATABASE_URL is not set: data is stored in a temporary file and WILL BE LOST. "
-                "Connect a Neon database in Vercel → Storage, then redeploy.")
+        warn = _("DATABASE_URL is not set: data is stored in a temporary file and WILL BE LOST. "
+                 "Connect a Neon database in Vercel → Storage, then redeploy.")
     cfg = g.get("cfg") or Settings(DEFAULTS)
     return {"school": cfg.get("school_name"), "db_warning": warn, "cfg": cfg, "on_vercel": ON_VERCEL}
 
@@ -1154,16 +1346,30 @@ def report_ctx(day):
     groups = {}
     for r in rows:
         key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
-        label = study_label(r) if (r["major"] or r["year"]) else "No major set"
+        major = (r["major"] or "").strip()
+        yr = _("Year {n}", n=r["year"]) if r["year"] else ""
+        label = ", ".join(x for x in (major, yr) if x) or _("No major set")
         groups.setdefault(key, (label, []))[1].append(r)
     d = date.fromisoformat(day)
     return {"day": day, "rows": rows, "counts": counts, "groups": [groups[k] for k in sorted(groups)],
-            "day_label": f"{d:%A}, {d.day} {d:%B %Y}",
+            "day_label": long_date(d),
             "past": day < get_cfg().now().date().isoformat()}
 
 
 def safe_next(nxt):
     return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else url_for("today")
+
+
+@app.route("/lang/<code>")
+def set_lang(code):
+    """Switch the dashboard language (remembered in a cookie for a year)."""
+    back = request.referrer or url_for("today")
+    if not back.startswith(request.host_url):
+        back = url_for("today")
+    resp = redirect(back)
+    if code in LANGS:
+        resp.set_cookie("lang", code, max_age=365 * 24 * 3600, samesite="Lax")
+    return resp
 
 
 # ----- first-run setup / auth -----
@@ -1177,9 +1383,9 @@ def setup():
         username = (f.get("username") or "").strip()
         pw = f.get("password") or ""
         if not username or len(pw) < 8:
-            flash("Username is required and the password must be at least 8 characters.", "error")
+            flash(_("Username is required and the password must be at least 8 characters."), "error")
         elif pw != f.get("password2"):
-            flash("Passwords do not match.", "error")
+            flash(_("Passwords do not match."), "error")
         else:
             with db() as conn:
                 conn.lock("admin-setup")
@@ -1191,7 +1397,7 @@ def setup():
                 aid = conn.execute("SELECT id FROM admins WHERE username = ?", (username,)).fetchone()["id"]
             session.clear()
             session["admin_id"] = aid
-            flash("Admin account created. Next: add Telegram details and copy the device API key.", "ok")
+            flash(_("Admin account created. Next: add Telegram details and copy the device API key."), "ok")
             return redirect(url_for("settings"))
     return render_template("setup.html")
 
@@ -1207,7 +1413,7 @@ def login():
             session["admin_id"] = a["id"]
             return redirect(safe_next(request.args.get("next")))
         time.sleep(0.5)  # slow down guessing
-        flash("Wrong username or password.", "error")
+        flash(_("Wrong username or password."), "error")
     return render_template("login.html")
 
 
@@ -1257,22 +1463,22 @@ def test_telegram():
     token, chat_id = cfg.get("telegram_bot_token"), cfg.get("telegram_chat_id")
     back = request.referrer if request.referrer and "/settings" in request.referrer else url_for("today")
     if not token or not chat_id:
-        flash("Add the Telegram bot token and chat ID in Settings first.", "error")
+        flash(_("Add the Telegram bot token and chat ID in Settings first."), "error")
         return redirect(url_for("settings"))
     try:
         r = telegram_post(token, chat_id,
                           f"🔔 <b>Test message</b> — {html.escape(cfg['school_name'])}\n"
                           f"Attendance bot is working! 🕒 {cfg.now():%Y-%m-%d %H:%M:%S}")
         if r.ok:
-            flash("Test message sent ✔", "ok")
+            flash(_("Test message sent ✔"), "ok")
         else:
             try:
                 desc = r.json().get("description", r.text)
             except ValueError:
                 desc = r.text
-            flash(f"Telegram error {r.status_code}: {desc[:200]}", "error")
+            flash(_("Telegram error {code}: {desc}", code=r.status_code, desc=desc[:200]), "error")
     except Exception as e:
-        flash(f"Could not reach Telegram: {e}", "error")
+        flash(_("Could not reach Telegram: {e}", e=e), "error")
     return redirect(back)
 
 
@@ -1299,7 +1505,7 @@ def save_student():
     uid = normalize_uid(f.get("uid"))
     name = (f.get("name") or "").strip()
     if not uid or not name:
-        flash("UID and name are required.", "error")
+        flash(_("UID and name are required."), "error")
         return redirect(url_for("students"))
     year = int(f["year"]) if (f.get("year") or "").isdigit() else None
     vals = (uid, (f.get("student_code") or "").strip(), name,
@@ -1309,14 +1515,14 @@ def save_student():
             if (f.get("id") or "").isdigit():
                 conn.execute("UPDATE students SET uid=?, student_code=?, name=?, major=?, year=?, "
                              "chat_id=? WHERE id=?", vals + (int(f["id"]),))
-                flash(f"Updated {name}.", "ok")
+                flash(_("Updated {name}.", name=name), "ok")
             else:
                 conn.execute("INSERT INTO students (uid, student_code, name, major, year, chat_id, "
                              "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                              vals + (get_cfg().now().isoformat(timespec="seconds"),))
-                flash(f"Registered {name} ({uid}).", "ok")
+                flash(_("Registered {name} ({uid}).", name=name, uid=uid), "ok")
     except IntegrityErrors:
-        flash(f"Card {uid} is already registered to another student.", "error")
+        flash(_("Card {uid} is already registered to another student.", uid=uid), "error")
     return redirect(url_for("students"))
 
 
@@ -1324,7 +1530,7 @@ def save_student():
 def delete_student(sid):
     with db() as conn:
         conn.execute("DELETE FROM students WHERE id = ?", (sid,))
-    flash("Student deleted.", "ok")
+    flash(_("Student deleted."), "ok")
     return redirect(url_for("students"))
 
 
@@ -1389,17 +1595,17 @@ def save_general():
     try:
         ZoneInfo(f.get("timezone", "").strip())
     except Exception:
-        flash("Unknown time zone. Use an IANA name like Asia/Phnom_Penh.", "error")
+        flash(_("Unknown time zone. Use an IANA name like Asia/Phnom_Penh."), "error")
         return redirect(url_for("settings"))
     m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", (f.get("late_after") or "").strip())
     if not m:
-        flash("Late-after time must be HH:MM, e.g. 07:30.", "error")
+        flash(_("Late-after time must be HH:MM, e.g. 07:30."), "error")
         return redirect(url_for("settings"))
     try:
         checkout = max(0, int(f.get("checkout_after_minutes") or 0))
         cooldown = max(0, int(f.get("scan_cooldown_seconds") or 0))
     except ValueError:
-        flash("Minutes and seconds must be whole numbers.", "error")
+        flash(_("Minutes and seconds must be whole numbers."), "error")
         return redirect(url_for("settings"))
     with db() as conn:
         save_settings(conn, {
@@ -1409,7 +1615,7 @@ def save_general():
             "checkout_after_minutes": checkout,
             "scan_cooldown_seconds": cooldown,
         })
-    flash("Settings saved.", "ok")
+    flash(_("Settings saved."), "ok")
     return redirect(url_for("settings"))
 
 
@@ -1424,7 +1630,7 @@ def save_telegram():
         values["telegram_bot_token"] = token
     with db() as conn:
         save_settings(conn, values)
-    flash("Telegram settings saved.", "ok")
+    flash(_("Telegram settings saved."), "ok")
     return redirect(url_for("settings"))
 
 
@@ -1432,11 +1638,11 @@ def save_telegram():
 def save_device_key():
     key = (request.form.get("device_api_key") or "").strip()
     if len(key) < 8 or not re.fullmatch(r"[A-Za-z0-9_\-]+", key):
-        flash("API key must be at least 8 characters: letters, digits, - or _.", "error")
+        flash(_("API key must be at least 8 characters: letters, digits, - or _."), "error")
         return redirect(url_for("settings"))
     with db() as conn:
         save_settings(conn, {"device_api_key": key})
-    flash("Device API key saved. Update it on your ESP32 / bridge.", "ok")
+    flash(_("Device API key saved. Update it on your ESP32 / bridge."), "ok")
     return redirect(url_for("settings"))
 
 
@@ -1448,7 +1654,7 @@ def save_serial():
         baud = 9600
     with db() as conn:
         save_settings(conn, {"serial_port": (request.form.get("serial_port") or "").strip(), "serial_baud": baud})
-    flash("Serial settings saved. Restart python app.py to apply.", "ok")
+    flash(_("Serial settings saved. Restart python app.py to apply."), "ok")
     return redirect(url_for("settings"))
 
 
@@ -1457,26 +1663,26 @@ def add_admin():
     username = (request.form.get("username") or "").strip()
     pw = request.form.get("password") or ""
     if not username or len(pw) < 8:
-        flash("Username is required and the password must be at least 8 characters.", "error")
+        flash(_("Username is required and the password must be at least 8 characters."), "error")
         return redirect(url_for("settings"))
     try:
         with db() as conn:
             conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
                          (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
-        flash(f"Admin {username} added.", "ok")
+        flash(_("Admin {u} added.", u=username), "ok")
     except IntegrityErrors:
-        flash(f"Username {username} already exists.", "error")
+        flash(_("Username {u} already exists.", u=username), "error")
     return redirect(url_for("settings"))
 
 
 @app.route("/settings/admins/<int:aid>/delete", methods=["POST"])
 def delete_admin(aid):
     if aid == g.admin["id"]:
-        flash("You can't delete your own account.", "error")
+        flash(_("You can't delete your own account."), "error")
     else:
         with db() as conn:
             conn.execute("DELETE FROM admins WHERE id = ?", (aid,))
-        flash("Admin deleted.", "ok")
+        flash(_("Admin deleted."), "ok")
     return redirect(url_for("settings"))
 
 
@@ -1486,13 +1692,13 @@ def change_password():
     with db() as conn:
         a = conn.execute("SELECT password_hash FROM admins WHERE id = ?", (g.admin["id"],)).fetchone()
         if not check_password_hash(a["password_hash"], request.form.get("current") or ""):
-            flash("Current password is wrong.", "error")
+            flash(_("Current password is wrong."), "error")
         elif len(new) < 8:
-            flash("New password must be at least 8 characters.", "error")
+            flash(_("New password must be at least 8 characters."), "error")
         else:
             conn.execute("UPDATE admins SET password_hash = ? WHERE id = ?",
                          (generate_password_hash(new), g.admin["id"]))
-            flash("Password changed.", "ok")
+            flash(_("Password changed."), "ok")
     return redirect(url_for("settings"))
 
 

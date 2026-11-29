@@ -1,0 +1,238 @@
+# RFID Student Attendance System (with Telegram)
+
+Students tap an RFID card or key fob. The reader shows a greeting on the LCD, beeps, opens the servo gate, and the
+server records check-in / check-out and messages the teacher (and optionally the parent) on Telegram.
+
+```
+ ┌──────────────┐  USB serial   ┌───────────┐   HTTPS    ┌──────────────────────┐   ┌──────────────┐
+ │ Arduino UNO  │──────────────▶│ bridge.py │──────────▶│  Flask app on Vercel │──▶│ Neon Postgres│
+ │ + RC522, LCD │◀──────────────│  (on PC)  │◀──────────│   /api/scan          │   └──────────────┘
+ └──────────────┘               └───────────┘           │   dashboard          │──▶ Telegram Bot API
+ ┌──────────────┐          HTTPS over Wi-Fi              │                      │
+ │ ESP32        │──────────────────────────────────────▶│                      │
+ └──────────────┘                                        └──────────────────────┘
+```
+
+You can run the same server in two ways:
+
+| | **Hosted (Vercel + Neon)** | **Local (`python app.py`)** |
+|---|---|---|
+| Database | Neon Postgres (`DATABASE_URL`) | SQLite file `attendance.db` |
+| Arduino UNO | via `bridge.py` on the PC | server reads `SERIAL_PORT` directly |
+| ESP32 | `https://your-app.vercel.app/api/scan` | `http://<PC_IP>:5000/api/scan` |
+| Dashboard | from anywhere | on the school LAN |
+
+```
+attendance/
+  server/
+    app.py            Flask server + dashboard (Vercel entrypoint)
+    bridge.py         UNO serial -> hosted server forwarder (runs on your PC)
+    test_app.py       acceptance tests
+    requirements.txt  .env.example  vercel.json  .python-version
+  firmware/
+    uno_attendance/uno_attendance.ino
+    esp32_attendance/esp32_attendance.ino
+```
+
+---
+
+## 1. Wiring
+
+> ⚠️ The RC522 is a **3.3 V** module. Never connect its VCC to 5 V.
+
+### Arduino UNO
+
+| Part | Pin on part | UNO pin |
+|---|---|---|
+| RC522 | SDA (SS) | D10 |
+| | SCK | D13 |
+| | MOSI | D11 |
+| | MISO | D12 |
+| | RST | D9 |
+| | 3.3V / GND | 3.3V / GND |
+| | IRQ | not connected |
+| LCD I2C | SDA / SCL | A4 / A5 |
+| | VCC / GND | 5V / GND |
+| SG90 servo | signal (orange) | D3 |
+| | red / brown | 5V / GND |
+| Green LED | anode → 220 Ω → | D4 (cathode → GND) |
+| Red LED | anode → 220 Ω → | D5 (cathode → GND) |
+| Passive buzzer | + / − | D7 / GND |
+
+### ESP32 Dev Module
+
+| Part | Pin on part | ESP32 GPIO |
+|---|---|---|
+| RC522 | SDA (SS) | 5 |
+| | SCK | 18 |
+| | MOSI | 23 |
+| | MISO | 19 |
+| | RST | 27 |
+| | 3.3V / GND | 3V3 / GND |
+| LCD I2C | SDA / SCL | 21 / 22 |
+| | VCC / GND | 5V (VIN) / GND |
+| SG90 servo | signal | 13 (power from 5V/VIN, common GND) |
+| Green LED | via 220 Ω | 25 |
+| Red LED | via 220 Ω | 26 |
+| Passive buzzer | + | 14 |
+
+Every pin is a `#define` at the top of each `.ino`. Change them there.
+
+**Libraries** (Arduino IDE → Library Manager): `MFRC522` (GithubCommunity), `LiquidCrystal I2C` (Frank de Brabander),
+`Servo` (built in, UNO) / `ESP32Servo` (Kevin Harrington, ESP32). Board package for ESP32: *esp32 by Espressif Systems*.
+
+---
+
+## 2. Telegram bot setup
+
+1. In Telegram, open **@BotFather** → `/newbot` → choose a name and username. Copy the **token**
+   (looks like `123456789:AAH...`). This is `TELEGRAM_BOT_TOKEN`.
+2. **Teacher / class group:** create a group, add your bot, and send any message in the group
+   (e.g. `/start@YourBot`). For a private chat, just open the bot and press **Start**.
+3. Open this URL in a browser (put your token in it):
+   `https://api.telegram.org/bot<TOKEN>/getUpdates`
+   Find `"chat":{"id": ... }`. Group IDs are negative, like `-1001234567890`. That is `TELEGRAM_CHAT_ID`.
+   *If `result` is empty, send another message and reload. If a group still shows nothing, in BotFather run
+   `/setprivacy` → Disable, or make the bot an admin.*
+4. **Parents (optional):** each parent opens your bot and presses **Start**. Their ID appears in `getUpdates`.
+   Put it in the student's *Parent Telegram chat ID* field.
+5. On the dashboard, press **Send test message**.
+
+Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival time, 🚫 unknown card (teacher only).
+
+---
+
+## 3a. Deploy on Vercel + Neon Postgres (hosted)
+
+1. Push this repo to GitHub (already done if you're reading this there).
+2. Go to [vercel.com/new](https://vercel.com/new) → import the repository.
+   - **Root Directory:** `attendance/server` ← important
+   - Framework preset: leave auto-detected (Flask / Python). No build command needed.
+3. **Add the database:** Project → **Storage** → **Create Database** → **Neon** (Serverless Postgres) →
+   region **Singapore (aws-ap-southeast-1)** → connect it to the project. This sets `DATABASE_URL` automatically.
+   (CLI alternative: `npm i -g vercel`, `vercel link`, then `vercel integration add neon`.)
+4. **Environment variables** (Project → Settings → Environment Variables), all environments:
+
+   | Name | Value |
+   |---|---|
+   | `SECRET_KEY` | long random string: `python -c "import secrets; print(secrets.token_hex(32))"` |
+   | `ADMIN_PASSWORD` | your dashboard password |
+   | `DEVICE_API_KEY` | a random key, the same as `API_KEY` in the ESP32 sketch |
+   | `SCHOOL_NAME` | e.g. `Sunrise High School` |
+   | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | from step 2 |
+   | `TIMEZONE`, `LATE_AFTER`, `CHECKOUT_AFTER_MINUTES`, `SCAN_COOLDOWN_SECONDS` | optional, defaults shown in `.env.example` |
+
+5. **Redeploy** (Deployments → ⋯ → Redeploy) so the variables apply. Open `https://<your-app>.vercel.app` and log in.
+   The tables are created automatically on first start.
+
+`vercel.json` pins the function to `sin1` (Singapore), next to the Neon database and close to Cambodia.
+
+**Notes for hosting**
+- Your **production** URL must be public for devices to reach it. Vercel's *Deployment Protection* only protects
+  preview URLs by default. Point devices at the production domain, not at a preview URL.
+- On Vercel, Telegram messages are sent inside the scan request, in parallel and capped at `TELEGRAM_MAX_WAIT` (3 s,
+  usually ~0.3 s). Serverless functions can be paused after they reply, so background threads aren't reliable there.
+  Locally they run fully in the background.
+- Two readers scanning the same card at once are serialized with a Postgres advisory lock, so a card can't be checked in twice.
+- If `DATABASE_URL` is missing on Vercel, the dashboard shows a red warning. Data would then go to a temporary file and be lost.
+
+### Arduino UNO with the hosted server: `bridge.py`
+
+Vercel can't read your PC's USB port, so run the bridge on the PC the UNO is plugged into:
+
+```bash
+cd attendance/server
+pip install pyserial requests
+python bridge.py --port COM3 --url https://your-app.vercel.app --key YOUR_DEVICE_API_KEY
+```
+
+(Or put `SERIAL_PORT`, `SERVER_URL`, `DEVICE_API_KEY` in `.env` and just run `python bridge.py`.)
+The bridge pings the server every 4 minutes to avoid slow cold starts, because the UNO only waits 4 s for a reply.
+Use `--keepalive 0` to turn this off. If the internet is down, the LCD shows "Server offline".
+
+### ESP32 with the hosted server
+
+In `esp32_attendance.ino` set `WIFI_SSID`, `WIFI_PASSWORD`,
+`SERVER_URL = "https://your-app.vercel.app/api/scan"` and `API_KEY` = your `DEVICE_API_KEY`. Upload.
+HTTPS uses `WiFiClientSecure` (encrypted, certificate not pinned; see comment in the sketch).
+
+---
+
+## 3b. Run locally (no internet needed except for Telegram)
+
+```bash
+cd attendance/server
+python -m venv .venv
+.venv\Scripts\activate        # Windows   (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env        # Linux/macOS: cp .env.example .env   — then edit it
+python app.py
+```
+
+Open <http://localhost:5000> and log in with `ADMIN_PASSWORD`.
+
+- **UNO:** set `SERIAL_PORT=COM3` (Device Manager → Ports shows the number) in `.env`. The server reads the port
+  itself, so **don't** also run `bridge.py`. Close the Arduino Serial Monitor, because only one program can open the port.
+- **ESP32:** find your PC's IP (`ipconfig` → IPv4, e.g. `192.168.1.50`) and set
+  `SERVER_URL = "http://192.168.1.50:5000/api/scan"`. Allow Python through Windows Firewall (Private networks).
+  The server listens on `0.0.0.0`.
+- Leave `DATABASE_URL` empty for SQLite. You can also paste your Neon URL there to use the same cloud DB locally.
+
+Run the tests: `python test_app.py`
+
+---
+
+## 4. Registering cards
+
+1. Tap a new card. The LCD shows **Unknown card / 31C1BA75** with a red LED and a long beep.
+2. On **Today**, the live scan log shows the UID with **Register this card →**. On **Students**, recent unknown UIDs
+   appear as red chips. Click one to fill the UID field.
+3. Enter name (Khmer is fine), student ID, class, and optionally the parent chat ID → **Register**.
+4. Tap again → **Hi Sokha / IN 07:12 OK**.
+
+No hardware yet? Use **Simulate scan** on the Today page with any UID.
+
+## 5. Attendance rules
+
+| Situation | Result | LCD |
+|---|---|---|
+| First scan of the day, ≤ `LATE_AFTER` | IN, Present | `Hi Sokha` / `IN 07:12 OK` |
+| First scan, after `LATE_AFTER` | IN, Late | `Hi Sokha` / `IN 07:45 LATE` |
+| Again ≥ `CHECKOUT_AFTER_MINUTES` later | OUT | `Bye Sokha` / `OUT 16:05` |
+| Again too soon | INFO | `Already IN 07:12` |
+| After check-out | INFO | `Done for today` |
+| Same card within `SCAN_COOLDOWN_SECONDS` | INFO | `Already scanned` |
+| Unregistered card | DENY | `Unknown card` / UID |
+| No reply in time | DENY (firmware) | `Server offline` |
+
+Names on the LCD are ASCII-only. Khmer characters and `|` are removed, and a fully Khmer name shows as `Student`.
+Use e.g. `សុខា Sokha` so the LCD gets the Latin part, while Telegram and the dashboard show the full name.
+
+**Device protocol:** reply is one line `RESULT|line1|line2` (RESULT ∈ IN, OUT, INFO, DENY; lines ≤ 16 ASCII chars).
+`POST /api/scan` with form `uid`, `device` and header `X-API-Key` returns `401` for a wrong key.
+
+**CSV export:** Export → pick a date range. The file is UTF-8 with BOM, so Excel shows Khmer correctly. Every student
+appears for every day, and missing days are marked Absent.
+
+---
+
+## 6. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| LCD lit but blank / squares | Turn the blue contrast pot on the I2C backpack. Check SDA/SCL. Firmware tries 0x27 then 0x3F; run an I2C scanner sketch if neither works. |
+| `RC522 not found` | VCC must be 3.3 V. Check SDA→D10 (UNO) / GPIO5 (ESP32) and RST. Loose jumper wires are the usual cause. |
+| Card never reads | Hold it flat within ~3 cm. Some phone NFC / bank cards are not MIFARE and won't read. |
+| UNO always "Server offline" | Is `app.py` (local, `SERIAL_PORT` set) or `bridge.py` (hosted) running? Wrong COM port? Serial Monitor open? Baud must be 9600. |
+| `PermissionError` / `Access is denied` on COM port | Another program (Serial Monitor, Cura, a second server) has the port. Close it. |
+| ESP32 "WiFi failed" | ESP32 supports **2.4 GHz only**. Check SSID/password (case-sensitive). |
+| ESP32 "Server offline" (local) | Use the PC's LAN IP, not `localhost`. Allow port 5000 in Windows Firewall. Both must be on the same network. |
+| ESP32 "Bad API key" | `API_KEY` in the sketch must equal `DEVICE_API_KEY` on the server (redeploy Vercel after changing env vars). |
+| ESP32 brown-out resets when the servo moves | Power the servo from a separate 5 V supply with common GND, or add a 470 µF capacitor across servo power. |
+| Buzzer silent / servo jitters on ESP32 | Use a **passive** buzzer. ESP32Servo and `tone()` share LEDC timers; the sketch allocates timers 0–1 for the servo. Update the ESP32 core and ESP32Servo if they conflict. |
+| No Telegram messages | Press **Send test message**. "chat not found" means wrong chat ID, or the user/group never messaged the bot. Group IDs start with `-`. |
+| Vercel: logged out on every click | Set `SECRET_KEY` in Environment Variables and redeploy. |
+| Vercel: red "DATABASE_URL is not set" banner | Connect the Neon database under Storage, then redeploy. |
+| First scan of the morning is slow | That's a cold start (function + Neon waking up). `bridge.py` keeps it warm. ESP32 waits up to 8 s. |
+| Wrong times / everyone Late | Set `TIMEZONE=Asia/Phnom_Penh`. On Windows, install `tzdata` (it's in requirements.txt). |
+| Khmer looks garbled in Excel | Use the dashboard's CSV export (it has a BOM). Open it by double-clicking, not via "Import text" with another encoding. |

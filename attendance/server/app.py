@@ -11,7 +11,7 @@ Records attendance, sends Telegram notifications, and serves a web dashboard.
 Configuration
 -------------
 The ONLY environment variable is DATABASE_URL (Postgres / Neon). When it is
-empty a local SQLite file is used. Everything else - school name, Telegram,
+empty a local SQLite file is used. Everything else - university name, Telegram,
 rules, device API key, admin accounts - lives in the database and is edited
 on the dashboard's Settings page. On first visit you create the admin account.
 
@@ -89,8 +89,9 @@ CREATE TABLE IF NOT EXISTS students (
     uid            TEXT NOT NULL UNIQUE,
     student_code   TEXT,
     name           TEXT NOT NULL,
-    class_name     TEXT,
-    parent_chat_id TEXT,
+    major          TEXT,
+    year           INTEGER,
+    chat_id        TEXT,
     created_at     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS attendance (
@@ -165,7 +166,7 @@ def db():
 # Settings (stored in the `settings` table)
 # ---------------------------------------------------------------------------
 DEFAULTS = {
-    "school_name": "My School",
+    "school_name": "My University",
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     "timezone": "Asia/Phnom_Penh",
@@ -227,6 +228,23 @@ def save_settings(conn, values):
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, str(v)))
 
 
+def migrate_students(conn):
+    """Older databases had class_name / parent_chat_id. Add the university columns
+    (major, year, chat_id) and copy the old values over once."""
+    if USE_PG:
+        cols = {r["column_name"] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'students'").fetchall()}
+    else:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(students)").fetchall()}
+    for col, typ in (("major", "TEXT"), ("year", "INTEGER"), ("chat_id", "TEXT")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE students ADD COLUMN {col} {typ}")
+            if col == "major" and "class_name" in cols:
+                conn.execute("UPDATE students SET major = class_name")
+            if col == "chat_id" and "parent_chat_id" in cols:
+                conn.execute("UPDATE students SET chat_id = parent_chat_id")
+
+
 _db_ready = False
 _db_ready_lock = threading.Lock()
 _secret_key = None
@@ -248,6 +266,7 @@ def ensure_db():
                         conn.raw.execute(stmt)
             else:
                 conn.raw.executescript(SCHEMA_SQLITE)
+            migrate_students(conn)
             for key, make in GENERATED.items():
                 # DO NOTHING keeps the first value if two instances race
                 conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
@@ -307,7 +326,7 @@ def _telegram_send_one(token, chat_id, text, timeout):
         print(f"[telegram] {chat_id}: {e}")
 
 
-def telegram_notify(cfg, text, parent_chat_id=None, teacher=True):
+def telegram_notify(cfg, text, student_chat_id=None, staff=True):
     """Fire-and-forget. Never raises.
 
     Local server: pure background threads, the scan reply is never delayed.
@@ -319,11 +338,11 @@ def telegram_notify(cfg, text, parent_chat_id=None, teacher=True):
     if not token:
         return
     chat_ids = []
-    teacher_id = cfg.get("telegram_chat_id", "").strip()
-    if teacher and teacher_id:
-        chat_ids.append(teacher_id)
-    if parent_chat_id and parent_chat_id.strip() and parent_chat_id.strip() not in chat_ids:
-        chat_ids.append(parent_chat_id.strip())
+    staff_id = cfg.get("telegram_chat_id", "").strip()  # lecturer / department group
+    if staff and staff_id:
+        chat_ids.append(staff_id)
+    if student_chat_id and student_chat_id.strip() and student_chat_id.strip() not in chat_ids:
+        chat_ids.append(student_chat_id.strip())
     threads = [threading.Thread(target=_telegram_send_one, daemon=True,
                                 args=(token, cid, text, (2, 3) if ON_VERCEL else 10)) for cid in chat_ids]
     for t in threads:
@@ -334,13 +353,22 @@ def telegram_notify(cfg, text, parent_chat_id=None, teacher=True):
             t.join(max(0.0, deadline - time.monotonic()))
 
 
+def study_label(st):
+    """'Computer Science, Year 2'"""
+    major = (st["major"] or "").strip()
+    year = st["year"]
+    if major and year:
+        return f"{major}, Year {year}"
+    return major or (f"Year {year}" if year else "-")
+
+
 def msg_check_in(cfg, st, day, t, late):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
     status = "⚠️ <b>LATE</b>" if late else "🟢 On time"
     return (f"✅ <b>Check-in</b> — {e(cfg['school_name'])}\n"
             f"👤 {e(st['name'])}{code}\n"
-            f"🏫 Class: {e(st['class_name'] or '-')}\n"
+            f"🎓 {e(study_label(st))}\n"
             f"🕒 {day} {t}\n"
             f"{status}")
 
@@ -350,7 +378,7 @@ def msg_check_out(cfg, st, day, t, check_in):
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
     return (f"🏠 <b>Check-out</b> — {e(cfg['school_name'])}\n"
             f"👤 {e(st['name'])}{code}\n"
-            f"🏫 Class: {e(st['class_name'] or '-')}\n"
+            f"🎓 {e(study_label(st))}\n"
             f"🕒 {day} {t}\n"
             f"Arrived at {check_in}")
 
@@ -375,7 +403,7 @@ def process_scan(raw_uid, source="unknown"):
     ensure_db()
 
     with scan_lock:
-        notify = None  # (text, parent_chat_id)
+        notify = None  # (text, student_chat_id)
         with db() as conn:
             # Serverless: several instances may handle scans at once.
             conn.lock("scan:" + uid)
@@ -414,7 +442,7 @@ def process_scan(raw_uid, source="unknown"):
                         (st["id"], day, hms, "Late" if late else "Present"))
                     result = "IN"
                     reply = fmt_reply("IN", f"Hi {name}", f"IN {hm} {'LATE' if late else 'OK'}")
-                    notify = (msg_check_in(cfg, st, day, hms, late), st["parent_chat_id"])
+                    notify = (msg_check_in(cfg, st, day, hms, late), st["chat_id"])
                 elif att["check_out"]:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Done for today")
                 else:
@@ -423,7 +451,7 @@ def process_scan(raw_uid, source="unknown"):
                         conn.execute("UPDATE attendance SET check_out = ? WHERE id = ?", (hms, att["id"]))
                         result = "OUT"
                         reply = fmt_reply("OUT", f"Bye {name}", f"OUT {hm}")
-                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["parent_chat_id"])
+                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["chat_id"])
                     else:
                         result = "INFO"
                         reply = fmt_reply("INFO", f"Hi {name}", f"Already IN {att['check_in'][:5]}")
@@ -694,7 +722,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 <h1 style="font-size:22px;margin:0 0 6px">Create the admin account</h1>
 <p class="mute" style="margin:0 0 20px">You only do this once. After that, this page is closed and admins sign in with the account below.</p>
 <form method="post">
-<div class="field"><label for="school_name">School name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="school_name">University name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
 <div class="field"><label for="username">Username</label><input id="username" name="username" required autocomplete="username" value="admin"></div>
 <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
 <div class="field"><label for="password2">Repeat password</label><input id="password2" type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
@@ -761,7 +789,7 @@ button.link-danger:hover{text-decoration:underline;background:none}
 {% if last_reply %}<div class="result">Reader would show: <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ last_reply.split('|')[0] }}</span></div>{% endif %}
 </div></div>
 <div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
-<p class="mute" style="margin:0 0 12px">{% if tg_ok %}Messages go to the teacher group and to parents with a chat ID.{% else %}Not set up yet. Add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
+<p class="mute" style="margin:0 0 12px">{% if tg_ok %}Messages go to the lecturer group, and to students who have a chat ID.{% else %}Not set up yet. Add the bot token and chat ID in <a href="{{ url_for('settings') }}">Settings</a>.{% endif %}
 {% if serial_text %}<br>Arduino UNO: {{ serial_text }}{% endif %}</p>
 <form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">Send test message</button></form>
 </div></div>
@@ -803,8 +831,10 @@ refresh(); setInterval(refresh, 8000);
 <div><label for="uid">Card UID</label><input id="uid" name="uid" class="mono" required value="{{ edit.uid if edit else prefill }}" placeholder="31C1BA75"></div>
 <div><label for="name">Full name</label><input id="name" name="name" required value="{{ edit.name if edit else '' }}" placeholder="សុខា Sokha"></div>
 <div><label for="student_code">Student ID</label><input id="student_code" name="student_code" value="{{ edit.student_code or '' if edit else '' }}"></div>
-<div><label for="class_name">Class</label><input id="class_name" name="class_name" value="{{ edit.class_name or '' if edit else '' }}" placeholder="12A"></div>
-<div><label for="parent_chat_id">Parent's Telegram chat ID</label><input id="parent_chat_id" name="parent_chat_id" value="{{ edit.parent_chat_id or '' if edit else '' }}" placeholder="Optional"></div>
+<div><label for="major">Major</label><input id="major" name="major" list="majors" value="{{ edit.major or '' if edit else '' }}" placeholder="Computer Science">
+<datalist id="majors">{% for m in majors %}<option value="{{ m }}">{% endfor %}</datalist></div>
+<div><label for="year">Year</label><select id="year" name="year"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}"{{ ' selected' if edit and edit.year == y }}>Year {{ y }}</option>{% endfor %}</select></div>
+<div><label for="chat_id">Student's Telegram chat ID</label><input id="chat_id" name="chat_id" value="{{ edit.chat_id or '' if edit else '' }}" placeholder="Optional"></div>
 </div>
 <p class="hint" style="margin:10px 0 16px">Tip: write the name in Khmer and Latin letters. The reader's screen can only show the Latin part.</p>
 <div class="row"><button>{{ 'Save changes' if edit else 'Register card' }}</button>{% if edit %}<a class="btn ghost" href="{{ url_for('students') }}">Cancel</a>{% endif %}</div>
@@ -813,11 +843,11 @@ refresh(); setInterval(refresh, 8000);
 <div class="panel">
 <div class="panel-h"><h2>All students</h2><span class="mute num">{{ rows|length }} registered</span></div>
 {% if rows %}<div class="tw"><table>
-<thead><tr><th>Student</th><th>Class</th><th class="hide-sm">Card UID</th><th class="hide-sm">Parent chat</th><th></th></tr></thead>
+<thead><tr><th>Student</th><th>Major</th><th>Year</th><th class="hide-sm">Card UID</th><th class="hide-sm">Telegram</th><th></th></tr></thead>
 <tbody>{% for s in rows %}<tr>
 <td><div class="who"><span class="av Present" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
-<td>{{ s.class_name or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
-<td class="hide-sm">{{ 'Yes' if s.parent_chat_id else '—' }}</td>
+<td>{{ s.major or '—' }}</td><td>{{ s.year or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
+<td class="hide-sm">{{ 'Yes' if s.chat_id else '—' }}</td>
 <td><div class="actions"><a href="{{ url_for('students', edit=s.id) }}">Edit</a>
 <form method="post" action="{{ url_for('delete_student', sid=s.id) }}" onsubmit="return confirm('Delete {{ s.name|e }} and all of their attendance records?')"><button class="link-danger">Delete</button></form></div></td>
 </tr>{% endfor %}</tbody></table></div>
@@ -842,9 +872,9 @@ refresh(); setInterval(refresh, 8000);
 <div class="page-h"><div><h1>Settings</h1></div></div>
 <div class="cols">
 <div class="stack-gap">
-<div class="panel"><div class="panel-h"><h2>School and rules</h2></div><div class="panel-b">
+<div class="panel"><div class="panel-h"><h2>University and rules</h2></div><div class="panel-b">
 <form method="post" action="{{ url_for('save_general') }}">
-<div class="field"><label for="school_name">School name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="school_name">University name</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
 <div class="fgrid" style="margin-bottom:14px">
 <div><label for="late_after">Late after</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">24-hour time, e.g. 07:30</div></div>
 <div><label for="timezone">Time zone</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">e.g. Asia/Phnom_Penh</div></div>
@@ -858,7 +888,7 @@ refresh(); setInterval(refresh, 8000);
 <div class="field"><label for="tok">Bot token</label><input id="tok" type="password" name="telegram_bot_token" autocomplete="off"
  placeholder="{{ 'Saved, ends in ' ~ cfg.telegram_bot_token[-4:] ~ '. Leave empty to keep it.' if cfg.telegram_bot_token else 'From @BotFather, e.g. 123456789:AAH…' }}">
 {% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> Remove the saved token</label>{% endif %}</div>
-<div class="field"><label for="chat">Teacher or class group chat ID</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<div class="field"><label for="chat">Lecturer or department group chat ID</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
 <div class="row"><button>Save</button></div></form>
 <form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">Send test message</button></form>
 </div></div>
@@ -972,10 +1002,10 @@ def parse_day(s, default=None):
 def day_report(day):
     with db() as conn:
         rows = conn.execute(
-            "SELECT s.id, s.name, s.student_code, s.class_name, a.check_in, a.check_out, "
+            "SELECT s.id, s.name, s.student_code, s.major, s.year, a.check_in, a.check_out, "
             "COALESCE(a.status, 'Absent') AS status FROM students s "
             "LEFT JOIN attendance a ON a.student_id = s.id AND a.day = ? "
-            "ORDER BY s.class_name, s.name", (day,)).fetchall()
+            "ORDER BY s.major, s.year, s.name", (day,)).fetchall()
     counts = {"total": len(rows),
               "present": sum(r["status"] == "Present" for r in rows),
               "late": sum(r["status"] == "Late" for r in rows),
@@ -988,10 +1018,11 @@ def report_ctx(day):
     rows, counts = day_report(day)
     groups = {}
     for r in rows:
-        cls = (r["class_name"] or "").strip()
-        groups.setdefault(f"Class {cls}" if cls else "No class", []).append(r)
+        key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
+        label = study_label(r) if (r["major"] or r["year"]) else "No major set"
+        groups.setdefault(key, (label, []))[1].append(r)
     d = date.fromisoformat(day)
-    return {"day": day, "rows": rows, "counts": counts, "groups": sorted(groups.items()),
+    return {"day": day, "rows": rows, "counts": counts, "groups": [groups[k] for k in sorted(groups)],
             "day_label": f"{d:%A}, {d.day} {d:%B %Y}",
             "past": day < get_cfg().now().date().isoformat()}
 
@@ -1021,7 +1052,7 @@ def setup():
                     return redirect(url_for("login"))  # someone finished setup first
                 conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
                              (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
-                save_settings(conn, {"school_name": (f.get("school_name") or "").strip() or "My School"})
+                save_settings(conn, {"school_name": (f.get("school_name") or "").strip() or "My University"})
                 aid = conn.execute("SELECT id FROM admins WHERE username = ?", (username,)).fetchone()["id"]
             session.clear()
             session["admin_id"] = aid
@@ -1114,14 +1145,16 @@ def test_telegram():
 @app.route("/students")
 def students():
     with db() as conn:
-        rows = conn.execute("SELECT * FROM students ORDER BY class_name, name").fetchall()
+        rows = conn.execute("SELECT * FROM students ORDER BY major, year, name").fetchall()
+        majors = [r["major"] for r in conn.execute(
+            "SELECT DISTINCT major FROM students WHERE major IS NOT NULL AND major != '' ORDER BY major").fetchall()]
         unknown = conn.execute(
             "SELECT uid, MAX(ts) AS last FROM scans WHERE uid NOT IN (SELECT uid FROM students) "
             "GROUP BY uid ORDER BY last DESC LIMIT 12").fetchall()
         edit = None
         if (request.args.get("edit") or "").isdigit():
             edit = conn.execute("SELECT * FROM students WHERE id = ?", (int(request.args["edit"]),)).fetchone()
-    return render_template("students.html", active="students", rows=rows, edit=edit,
+    return render_template("students.html", active="students", rows=rows, edit=edit, majors=majors,
                            unknown=unknown, prefill=normalize_uid(request.args.get("uid", "")))
 
 
@@ -1133,17 +1166,18 @@ def save_student():
     if not uid or not name:
         flash("UID and name are required.", "error")
         return redirect(url_for("students"))
+    year = int(f["year"]) if (f.get("year") or "").isdigit() else None
     vals = (uid, (f.get("student_code") or "").strip(), name,
-            (f.get("class_name") or "").strip(), (f.get("parent_chat_id") or "").strip())
+            (f.get("major") or "").strip(), year, (f.get("chat_id") or "").strip())
     try:
         with db() as conn:
             if (f.get("id") or "").isdigit():
-                conn.execute("UPDATE students SET uid=?, student_code=?, name=?, class_name=?, "
-                             "parent_chat_id=? WHERE id=?", vals + (int(f["id"]),))
+                conn.execute("UPDATE students SET uid=?, student_code=?, name=?, major=?, year=?, "
+                             "chat_id=? WHERE id=?", vals + (int(f["id"]),))
                 flash(f"Updated {name}.", "ok")
             else:
-                conn.execute("INSERT INTO students (uid, student_code, name, class_name, parent_chat_id, "
-                             "created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                conn.execute("INSERT INTO students (uid, student_code, name, major, year, chat_id, "
+                             "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                              vals + (get_cfg().now().isoformat(timespec="seconds"),))
                 flash(f"Registered {name} ({uid}).", "ok")
     except IntegrityErrors:
@@ -1183,20 +1217,20 @@ def export_csv():
         start = end - timedelta(days=366)
 
     with db() as conn:
-        studs = conn.execute("SELECT * FROM students ORDER BY class_name, name").fetchall()
+        studs = conn.execute("SELECT * FROM students ORDER BY major, year, name").fetchall()
         att = {(r["student_id"], r["day"]): r for r in conn.execute(
             "SELECT * FROM attendance WHERE day BETWEEN ? AND ?",
             (start.isoformat(), end.isoformat())).fetchall()}
 
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Date", "Student ID", "Name", "Class", "Card UID", "Check-in", "Check-out", "Status"])
+    w.writerow(["Date", "Student ID", "Name", "Major", "Year", "Card UID", "Check-in", "Check-out", "Status"])
     d = start
     while d <= end:
         ds = d.isoformat()
         for s in studs:
             a = att.get((s["id"], ds))
-            w.writerow([ds, s["student_code"] or "", s["name"], s["class_name"] or "", s["uid"],
+            w.writerow([ds, s["student_code"] or "", s["name"], s["major"] or "", s["year"] or "", s["uid"],
                         a["check_in"] if a else "", (a["check_out"] or "") if a else "",
                         a["status"] if a else "Absent"])
         d += timedelta(days=1)
@@ -1234,7 +1268,7 @@ def save_general():
         return redirect(url_for("settings"))
     with db() as conn:
         save_settings(conn, {
-            "school_name": (f.get("school_name") or "").strip() or "My School",
+            "school_name": (f.get("school_name") or "").strip() or "My University",
             "timezone": f["timezone"].strip(),
             "late_after": f"{int(m.group(1)):02d}:{m.group(2)}",
             "checkout_after_minutes": checkout,

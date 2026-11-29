@@ -410,6 +410,16 @@ KM.update({
     "Attendance, last 30 days": "វត្តមាន ៣០ ថ្ងៃចុងក្រោយ", "students": "នាក់",
     "Arrived students": "និស្សិតបានមកដល់",
 })
+KM.update({
+    "Attendance record": "កំណត់ត្រាវត្តមាន", "All students": "និស្សិតទាំងអស់", "Attendance rate": "អត្រាវត្តមាន",
+    "{n} of {m} class days": "{n} ក្នុងចំណោម {m} ថ្ងៃសិក្សា", "days": "ថ្ងៃ", "Average arrival": "ម៉ោងមកដល់ជាមធ្យម",
+    "No class": "គ្មានការសិក្សា", "Not registered yet": "មិនទាន់ចុះឈ្មោះ", "Previous month": "ខែមុន",
+    "Next month": "ខែបន្ទាប់", "This month": "ខែនេះ", "Day by day": "ប្រចាំថ្ងៃ",
+    "No class days in this month yet.": "ខែនេះមិនទាន់មានថ្ងៃសិក្សានៅឡើយ។",
+    "A class day is a day when at least one student scanned a card.": "ថ្ងៃសិក្សា គឺជាថ្ងៃដែលមាននិស្សិតយ៉ាងហោចណាស់ម្នាក់បានស្កេនកាត។",
+    "View attendance": "មើលវត្តមាន", "Registered": "ចុះឈ្មោះ", "Day": "ថ្ងៃ",
+    "Mon": "ច", "Tue": "អ", "Wed": "ពុ", "Thu": "ព្រ", "Fri": "សុ", "Sat": "ស", "Sun": "អា",
+})
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
 
@@ -658,6 +668,8 @@ TEMPLATES = {
 <html lang="{{ 'km' if g.get('lang') == 'km' else 'en' }}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ _('Attendance') }}{% endblock %} – {{ school }}</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;})();</script>
 <script>const T = {{ {'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied'), 'Unknown card': _('Unknown card'),
   'Register': _('Register'), 'No cards scanned yet today.': _('No cards scanned yet today.'), 'Live': _('Live'), 'Offline': _('Offline'),
@@ -698,6 +710,8 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:16px;line-height:1.25;color:#fff;text-decoration:none;padding:2px 8px 16px;margin:0 -14px 6px;padding-left:22px;border-bottom:1px solid rgba(255,255,255,.07)}
 .brand:hover{text-decoration:none}
 .mark{width:36px;height:36px;border-radius:9px;background:var(--grad);box-shadow:var(--grad-glow);display:grid;place-items:center;flex:none}
+.logo{width:36px;height:36px;flex:none;display:block;border-radius:22%;box-shadow:0 4px 14px rgba(59,130,246,.3)}
+.auth .logo{width:40px;height:40px}
 .mark svg{width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .brand small{display:block;font-size:12px;font-weight:500;color:var(--side-mute);max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav{display:flex;flex-direction:column;gap:2px}
@@ -810,7 +824,8 @@ button.link-danger:hover{text-decoration:underline;background:none}
 /* auth pages */
 .auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--paper)}
 .auth .panel{width:100%;max-width:400px;padding:32px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
-.auth .brand{padding:0 0 20px}
+.auth .brand{color:var(--ink);margin:0;padding:0 0 20px;border:0}
+.auth .brand small{color:var(--mute)}
 
 /* top header */
 .main-col{min-width:0;display:flex;flex-direction:column}
@@ -971,11 +986,42 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.hdr-cta span{display:none}.user-btn .who{display:none}}
 @media (max-width:560px){.topbar{gap:8px}.topbar .crumbs{visibility:hidden;min-width:0}.icon-btn.plain{display:none}.user-btn b{width:32px;height:32px}.kpis{gap:12px}.kpi{padding:14px}.kpi-v{font-size:24px}.chart{grid-template-rows:150px auto;padding:14px}}
+
+/* student record */
+.back{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:500;color:var(--mute);margin-bottom:12px}
+.back svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2}
+.plain-link{color:inherit}
+.plain-link:hover{color:var(--primary-600)}
+.who.big .av{width:52px;height:52px;font-size:20px}
+.who.big h1{font-size:24px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 0;color:var(--mute);font-size:14px;font-weight:400}
+.meta span+span::before{content:"·";margin-right:14px;color:var(--faint)}
+.month-nav{display:flex;align-items:center;gap:10px}
+.month-nav b{min-width:130px;text-align:center;font-size:15px}
+.icon-btn.disabled{opacity:.35;pointer-events:none}
+.lg-bad{background:var(--bad-bar)} .lg-none{background:var(--line)} .lg-green{background:var(--ok-bar)}
+.cal-legend{flex-wrap:wrap;justify-content:flex-end}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:16px 20px}
+.cal-wd{font-size:12px;font-weight:600;color:var(--mute);text-align:center;padding-bottom:2px}
+.cal-d{min-height:62px;border-radius:9px;padding:7px 8px;display:flex;flex-direction:column;justify-content:space-between;background:var(--line-2);color:var(--faint);font-size:13px}
+.cal-d .n{font-weight:600}
+.cal-d .t{font-size:12px;font-weight:600}
+.cal-d.st-Present{background:var(--ok-bg);color:var(--ok)}
+.cal-d.st-Late{background:var(--late-bg);color:var(--late)}
+.cal-d.st-Absent{background:var(--bad-bg);color:var(--bad)}
+.cal-d.st-future,.cal-d.st-before{background:transparent;border:1px dashed var(--line)}
+.cal-d.out{opacity:.35}
+.daylist{list-style:none;margin:0;padding:4px 0;max-height:520px;overflow-y:auto}
+.daylist li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 20px}
+.daylist li+li{border-top:1px solid var(--line-2)}
+.daylist b{display:block;font-size:14px;font-weight:600}
+.daylist small{color:var(--mute);font-size:12.5px}
+@media (max-width:560px){.panel-h:has(.cal-legend){flex-direction:column;align-items:flex-start}.cal-legend{justify-content:flex-start;gap:4px 12px}.cal{gap:4px;padding:12px}.cal-d{min-height:46px;padding:5px}.cal-d .t{font-size:10.5px}.month-nav b{min-width:0}}
 </style></head><body>
 {% if active %}
 <div class="shell" id="shell">
 <aside class="side" id="side">
-<a class="brand" href="{{ url_for('today') }}"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ _('Attendance') }}<small>{{ school }}</small></span></a>
+<a class="brand" href="{{ url_for('today') }}"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ _('Attendance') }}<small>{{ school }}</small></span></a>
 <nav class="nav" aria-label="{{ _('Menu') }}">
 <div class="nav-label">{{ _('Overview') }}</div>
 <a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg> {{ _('Today') }}</a>
@@ -1053,7 +1099,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 </body></html>""",
 
 "setup.html": """{% extends 'base.html' %}{% block title %}{{ _('Set up') }}{% endblock %}{% block auth %}
-<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ _('Attendance') }}<small>{{ _('First-time setup') }}</small></span></p>
+<p class="brand"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ _('Attendance') }}<small>{{ _('First-time setup') }}</small></span></p>
 <h1 style="font-size:22px;margin:0 0 6px">{{ _('Create the admin account') }}</h1>
 <p class="mute" style="margin:0 0 20px">{{ _('You only do this once. After that, this page is closed and admins sign in with the account below.') }}</p>
 <form method="post">
@@ -1064,7 +1110,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 <button style="width:100%;margin-top:6px">{{ _('Create account') }}</button></form>{% endblock %}""",
 
 "login.html": """{% extends 'base.html' %}{% block title %}{{ _('Admin login') }}{% endblock %}{% block auth %}
-<p class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ school }}<small>{{ _('Attendance') }}</small></span></p>
+<p class="brand"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ school }}<small>{{ _('Attendance') }}</small></span></p>
 <h1 style="font-size:20px;margin:0 0 4px">{{ _('Admin login') }}</h1>
 <p class="mute" style="margin:0 0 22px">{{ _('Sign in to manage students and settings.') }}</p>
 <form method="post">
@@ -1124,7 +1170,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 <colgroup><col><col style="width:110px"><col class="hide-sm" style="width:110px"><col style="width:120px"></colgroup>
 <thead><tr><th>{{ _('Student') }}</th><th>{{ _('Time in') }}</th><th class="hide-sm">{{ _('Time out') }}</th><th>{{ _('Status') }}</th></tr></thead>
 <tbody>{% for r in g_rows %}<tr>
-<td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.name[:1] }}</span><div>{{ r.name }}{% if r.student_code %}<small>{{ r.student_code }}</small>{% endif %}</div></div></td>
+<td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.name[:1] }}</span><div>{% if g.admin %}<a class="plain-link" href="{{ url_for('student_detail', sid=r.id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}{% if r.student_code %}<small>{{ r.student_code }}</small>{% endif %}</div></div></td>
 <td class="t{{ ' empty' if not r.check_in }}">{{ r.check_in[:5] if r.check_in else '—' }}</td>
 <td class="t hide-sm{{ ' empty' if not r.check_out }}">{{ r.check_out[:5] if r.check_out else '—' }}</td>
 <td><span class="pill p-{{ r.status }}">{{ _('On time') if r.status == 'Present' else _(r.status) }}</span></td>
@@ -1195,12 +1241,13 @@ refresh(); setInterval(refresh, 8000);
 <select id="fy" aria-label="{{ _('Filter by year') }}" onchange="filterRows()"><option value="">{{ _('All years') }}</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select>
 </div>
 <div class="tw"><table>
-<thead><tr><th>{{ _('Student') }}</th><th>{{ _('Major') }}</th><th>{{ _('Year') }}</th><th class="hide-sm">{{ _('Card UID') }}</th><th class="hide-sm">Telegram</th><th style="width:96px"></th></tr></thead>
+<thead><tr><th>{{ _('Student') }}</th><th>{{ _('Major') }}</th><th>{{ _('Year') }}</th><th class="hide-sm">{{ _('Card UID') }}</th><th class="hide-sm">Telegram</th><th style="width:132px"></th></tr></thead>
 <tbody id="rows">{% for s in rows %}<tr data-major="{{ s.major or '' }}" data-year="{{ s.year or '' }}" data-q="{{ (s.name ~ ' ' ~ (s.student_code or '') ~ ' ' ~ s.uid)|lower }}">
-<td><div class="who"><span class="av" aria-hidden="true">{{ s.name[:1] }}</span><div>{{ s.name }}{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
+<td><div class="who"><span class="av" aria-hidden="true">{{ s.name[:1] }}</span><div><a class="plain-link" href="{{ url_for('student_detail', sid=s.id) }}">{{ s.name }}</a>{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
 <td>{{ s.major or '—' }}</td><td>{{ s.year or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
 <td class="hide-sm">{{ _('Yes') if s.chat_id else '—' }}</td>
 <td><div class="actions" style="gap:2px">
+<a class="icon-act" href="{{ url_for('student_detail', sid=s.id) }}" title="{{ _('View attendance') }}" aria-label="{{ _('View attendance') }} {{ s.name }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg></a>
 <button type="button" class="icon-act" title="{{ _('Edit') }}" aria-label="{{ _('Edit') }} {{ s.name }}" onclick='openStudent({{ {"id": s.id, "uid": s.uid, "name": s.name, "student_code": s.student_code or "", "major": s.major or "", "year": s.year or "", "chat_id": s.chat_id or ""}|tojson }})'><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
 <form method="post" action="{{ url_for('delete_student', sid=s.id) }}" data-confirm-title="{{ _('Delete {name}?', name=s.name) }}" data-confirm="{{ _("This also deletes all of their attendance records. This can't be undone.") }}" data-confirm-button="{{ _('Delete student') }}">
 <button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ s.name }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
@@ -1253,6 +1300,81 @@ function filterRows(){
 {% if edit %}openStudent({{ {"id": edit.id, "uid": edit.uid, "name": edit.name, "student_code": edit.student_code or "", "major": edit.major or "", "year": edit.year or "", "chat_id": edit.chat_id or ""}|tojson }});
 {% elif prefill %}openStudent({uid: {{ prefill|tojson }}});
 {% elif request.args.get('add') %}openStudent();{% endif %}
+</script>{% endblock %}""",
+
+"student.html": """{% extends 'base.html' %}{% block title %}{{ st.name }}{% endblock %}{% block body %}
+<a class="back" href="{{ url_for('students') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>{{ _('All students') }}</a>
+<div class="page-h">
+<div class="who big"><span class="av" aria-hidden="true">{{ st.name[:1] }}</span><div><h1>{{ st.name }}</h1>
+<p class="meta">{% if st.student_code %}<span>{{ st.student_code }}</span>{% endif %}{% if study %}<span>{{ study }}</span>{% endif %}<span class="mono">{{ st.uid }}</span>{% if st.chat_id %}<span>Telegram ✓</span>{% endif %}</p></div></div>
+<div class="row">
+<div class="month-nav">
+<a class="icon-btn" href="{{ url_for('student_detail', sid=st.id, month=prev_m) }}" aria-label="{{ _('Previous month') }}" title="{{ _('Previous month') }}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>
+<b>{{ month_label }}</b>
+{% if next_m %}<a class="icon-btn" href="{{ url_for('student_detail', sid=st.id, month=next_m) }}" aria-label="{{ _('Next month') }}" title="{{ _('Next month') }}"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>{% else %}<span class="icon-btn disabled" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>{% endif %}
+</div>
+{% if cur_m != this_m %}<a class="btn ghost" href="{{ url_for('student_detail', sid=st.id) }}">{{ _('This month') }}</a>{% endif %}
+<button type="button" class="ghost" onclick='openStudent({{ {"id": st.id, "uid": st.uid, "name": st.name, "student_code": st.student_code or "", "major": st.major or "", "year": st.year or "", "chat_id": st.chat_id or ""}|tojson }})'>{{ _('Edit') }}</button>
+</div></div>
+
+<section class="kpis">
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>{{ _('Attendance rate') }}</div>
+<p class="kpi-v num">{{ rate if rate is not none else '—' }}{% if rate is not none %}<span>%</span>{% endif %}</p>
+<div class="meter" style="margin:8px 0 6px"><span class="s-ok" style="width:{{ (100 * c.Present / counted) if counted else 0 }}%"></span><span class="s-late" style="width:{{ (100 * c.Late / counted) if counted else 0 }}%"></span></div>
+<p class="kpi-d">{{ _('{n} of {m} class days', n=c.Present + c.Late, m=counted) }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div>
+<p class="kpi-v num">{{ c.Present }}<span> {{ _('days') }}</span></p>
+<p class="kpi-d">{{ _('Average arrival') }}: <b class="num">{{ avg or '—' }}</b></p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
+<p class="kpi-v num">{{ c.Late }}<span> {{ _('days') }}</span></p><p class="kpi-d">{{ _('Late after') }} {{ cfg.late_after }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
+<p class="kpi-v num">{{ c.Absent }}<span> {{ _('days') }}</span></p><p class="kpi-d">{{ _('Registered') }} {{ since }}</p></div>
+</section>
+
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ month_label }}</h2>
+<div class="legend-s cal-legend"><span><i class="lg-green"></i>{{ _('On time') }}</span><span><i class="lg-late"></i>{{ _('Late') }}</span><span><i class="lg-bad"></i>{{ _('Absent') }}</span><span><i class="lg-none"></i>{{ _('No class') }}</span></div></div>
+<div class="cal">
+{% for wd in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<div class="cal-wd">{{ _(wd) }}</div>{% endfor %}
+{% for week in weeks %}{% for d in week %}
+<div class="cal-d st-{{ d.status }}{{ ' out' if not d.in_month }}" title="{{ d.day }}{% if d.status in ('Present','Late','Absent') %} · {{ _('On time') if d.status == 'Present' else _(d.status) }}{% endif %}{% if d.time %} · {{ d.time }}{% endif %}">
+<span class="n">{{ d.n }}</span>{% if d.time %}<span class="t num">{{ d.time }}</span>{% elif d.status == 'Absent' %}<span class="t">✕</span>{% endif %}</div>
+{% endfor %}{% endfor %}
+</div>
+<p class="hint" style="padding:0 20px 16px;margin:0">{{ _('A class day is a day when at least one student scanned a card.') }}</p>
+</div>
+
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Day by day') }}</h2></div>
+{% if days %}<ul class="daylist">{% for d in days %}<li>
+<div><b>{{ d.label }}</b><small class="num">{% if d.check_in %}{{ _('Time in') }} {{ d.check_in[:5] }}{% endif %}{% if d.check_out %} · {{ _('Time out') }} {{ d.check_out[:5] }}{% endif %}</small></div>
+<span class="pill p-{{ d.status }}">{{ _('On time') if d.status == 'Present' else _(d.status) }}</span></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('No class days in this month yet.') }}</p>{% endif %}
+</div>
+</div>
+
+<dialog class="modal" id="student-dlg" aria-labelledby="sd-title">
+<form method="post" action="{{ url_for('save_student') }}">
+<div class="m-h"><div><h2 id="sd-title">{{ _('Edit student') }}</h2><p id="sd-sub">{{ st.name }}</p></div>
+<button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-b"><input type="hidden" name="id" id="sd-id"><input type="hidden" name="next" value="{{ request.path }}">
+<div class="f2">
+<div class="full"><label for="sd-name">{{ _('Full name') }}</label><input id="sd-name" name="name" required></div>
+<div><label for="sd-uid">{{ _('Card UID') }}</label><input id="sd-uid" name="uid" class="mono" required></div>
+<div><label for="sd-code">{{ _('Student ID') }}</label><input id="sd-code" name="student_code"></div>
+<div><label for="sd-major">{{ _('Major') }}</label><input id="sd-major" name="major"></div>
+<div><label for="sd-year">{{ _('Year') }}</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select></div>
+<div class="full"><label for="sd-chat">{{ _("Student's Telegram chat ID") }}</label><input id="sd-chat" name="chat_id" placeholder="{{ _('Optional') }}"></div>
+</div></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Save changes') }}</button></div>
+</form></dialog>
+<script>
+function openStudent(s){
+  for (const [k, id] of [['id','sd-id'],['uid','sd-uid'],['name','sd-name'],['student_code','sd-code'],['major','sd-major'],['year','sd-year'],['chat_id','sd-chat']])
+    document.getElementById(id).value = s[k] ?? '';
+  document.getElementById('student-dlg').showModal();
+}
 </script>{% endblock %}""",
 
 "history.html": """{% extends 'base.html' %}{% block title %}{{ _('History') }}{% endblock %}{% block body %}
@@ -1373,8 +1495,8 @@ app.jinja_env.globals["_"] = _
 def load_user():
     g.lang = request.cookies.get("lang") if request.cookies.get("lang") in LANGS else "en"
     g.admin = None
-    if request.endpoint in ("api_scan", "api_ping"):
-        return  # devices: no session / settings needed here
+    if request.endpoint in ("api_scan", "api_ping", "static"):
+        return  # devices and static files (logo): no session / settings needed here
     cfg = get_cfg()
     with db() as conn:
         has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None
@@ -1603,11 +1725,12 @@ def students():
 @app.route("/students/save", methods=["POST"])
 def save_student():
     f = request.form
+    back = f.get("next") if (f.get("next") or "").startswith("/students/") else url_for("students")
     uid = normalize_uid(f.get("uid"))
     name = (f.get("name") or "").strip()
     if not uid or not name:
         flash(_("UID and name are required."), "error")
-        return redirect(url_for("students"))
+        return redirect(back)
     year = int(f["year"]) if (f.get("year") or "").isdigit() else None
     vals = (uid, (f.get("student_code") or "").strip(), name,
             (f.get("major") or "").strip(), year, (f.get("chat_id") or "").strip())
@@ -1624,7 +1747,79 @@ def save_student():
                 flash(_("Registered {name} ({uid}).", name=name, uid=uid), "ok")
     except IntegrityErrors:
         flash(_("Card {uid} is already registered to another student.", uid=uid), "error")
-    return redirect(url_for("students"))
+    return redirect(back)
+
+
+@app.route("/students/<int:sid>")
+def student_detail(sid):
+    """One student's attendance for a month: rate, counts, calendar and day list."""
+    cfg = get_cfg()
+    today_ = cfg.now().date()
+    try:
+        y, m = (int(x) for x in (request.args.get("month") or "").split("-"))
+        first = date(y, m, 1)
+    except ValueError:
+        first = today_.replace(day=1)
+    nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    last = min(nxt - timedelta(days=1), today_)
+    with db() as conn:
+        st = conn.execute("SELECT * FROM students WHERE id = ?", (sid,)).fetchone()
+        if st is None:
+            return redirect(url_for("students"))
+        class_days = {r["day"] for r in conn.execute(
+            "SELECT DISTINCT day FROM attendance WHERE day BETWEEN ? AND ?",
+            (first.isoformat(), last.isoformat())).fetchall()} if first <= last else set()
+        recs = {r["day"]: r for r in conn.execute(
+            "SELECT day, check_in, check_out, status FROM attendance WHERE student_id = ? AND day BETWEEN ? AND ?",
+            (sid, first.isoformat(), nxt.isoformat())).fetchall()}
+    since = (st["created_at"] or "")[:10]
+
+    def status_of(ds):
+        if ds in recs:
+            return recs[ds]["status"]
+        if ds > today_.isoformat():
+            return "future"
+        if ds < since:
+            return "before"
+        return "Absent" if ds in class_days else "none"
+
+    days = []
+    for ds in sorted(class_days | set(recs)):
+        stt = status_of(ds)
+        if stt in ("Present", "Late", "Absent"):
+            r = recs.get(ds)
+            days.append({"day": ds, "label": long_date(date.fromisoformat(ds)), "status": stt,
+                         "check_in": r["check_in"] if r else None, "check_out": r["check_out"] if r else None})
+    days.reverse()
+    c = {k: sum(d["status"] == k for d in days) for k in ("Present", "Late", "Absent")}
+    counted = len(days)
+    rate = round(100 * (c["Present"] + c["Late"]) / counted) if counted else None
+    ins = [d["check_in"] for d in days if d["check_in"]]
+    avg = None
+    if ins:
+        secs = sum(int(h) * 3600 + int(mi) * 60 + int(se) for h, mi, se in (t.split(":") for t in ins)) // len(ins)
+        avg = f"{secs // 3600:02d}:{secs % 3600 // 60:02d}"
+
+    weeks, cur = [], first - timedelta(days=first.weekday())  # calendar starts on Monday
+    while cur < nxt:
+        week = []
+        for _i in range(7):
+            ds = cur.isoformat()
+            week.append({"n": cur.day, "day": ds, "in_month": cur.month == first.month,
+                         "status": status_of(ds), "time": (recs[ds]["check_in"] or "")[:5] if ds in recs else ""})
+            cur += timedelta(days=1)
+        weeks.append(week)
+
+    prev_m = (first - timedelta(days=1)).strftime("%Y-%m")
+    next_m = nxt.strftime("%Y-%m") if nxt <= today_ else None
+    month_label = (f"ខែ{KM_MONTHS[first.month - 1]} {first.year}" if current_lang() == "km"
+                   else f"{first:%B %Y}")
+    return render_template("student.html", active="students", st=st, weeks=weeks, days=days, c=c,
+                           counted=counted, rate=rate, avg=avg, month_label=month_label,
+                           prev_m=prev_m, next_m=next_m, this_m=today_.strftime("%Y-%m"),
+                           cur_m=first.strftime("%Y-%m"), since=since,
+                           study=", ".join(x for x in ((st["major"] or "").strip(),
+                                                       _("Year {n}", n=st["year"]) if st["year"] else "") if x))
 
 
 @app.route("/students/<int:sid>/delete", methods=["POST"])

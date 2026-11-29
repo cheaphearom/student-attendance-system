@@ -497,19 +497,22 @@ a{color:var(--navy-2);text-underline-offset:3px}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
 .num,td.t,.time{font-variant-numeric:tabular-nums}
 
-/* top bar */
-.bar{background:var(--navy);color:#fff}
-.bar .in{max-width:1180px;margin:auto;padding:0 20px;height:60px;display:flex;align-items:center;gap:20px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:#fff;text-decoration:none;white-space:nowrap;margin-right:auto}
+/* left sidebar */
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.side{background:var(--navy);color:#fff;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:22px 14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;line-height:1.3;color:#fff;text-decoration:none;padding:4px 10px 22px}
 .brand i{width:12px;height:12px;border-radius:3px;background:var(--gold);transform:rotate(45deg);flex:none}
-.nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
-.nav::-webkit-scrollbar{display:none}
-.nav a{color:#C8D2E8;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:15px;white-space:nowrap}
-.nav a:hover{color:#fff;background:rgba(255,255,255,.08)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:12px;color:#C8D2E8;text-decoration:none;padding:10px 12px;border-radius:9px;font-size:15px;white-space:nowrap}
+.nav a svg{width:19px;height:19px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav a:hover{color:#fff;background:rgba(255,255,255,.07)}
 .nav a.on{color:var(--navy);background:#fff;font-weight:600}
-.nav a.cta{color:var(--navy);background:var(--gold);font-weight:600}
+.side-foot{margin-top:auto;border-top:1px solid rgba(255,255,255,.12);padding-top:14px}
+.side-foot .who-am-i{font-size:13px;color:#8F9BB8;padding:0 12px 6px}
+.side-foot a.cta{color:var(--navy);background:var(--gold);font-weight:600}
+.side-foot a.cta:hover{background:#FFC928;color:var(--navy)}
 
-main{max-width:1180px;margin:auto;padding:28px 20px 60px}
+main{max-width:1180px;width:100%;padding:32px 32px 60px}
 h1{font-size:26px;line-height:1.25;margin:0 0 18px;font-weight:700}
 h2{font-size:18px;margin:0;font-weight:600}
 .sub{color:var(--mute);margin:0 0 4px}
@@ -605,12 +608,22 @@ button.link-danger:hover{text-decoration:underline;background:none}
 .auth .brand{color:var(--navy);margin:0 0 6px;font-size:20px}
 .auth .brand i{width:14px;height:14px}
 
-@media (max-width:900px){.layout,.cols{grid-template-columns:1fr}}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+@media (max-width:760px){
+  .shell{display:block}
+  .side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px 10px}
+  .brand{width:100%;padding:0 0 4px}
+  .nav,.side-foot{flex-direction:row;overflow-x:auto;scrollbar-width:none}
+  .nav{flex:0 1 auto}
+  .nav::-webkit-scrollbar{display:none}
+  .nav a{padding:7px 12px}
+  .nav a svg,.side-foot .who-am-i{display:none}
+  .side-foot{margin:0;border:0;padding:0;display:flex}
+  main{padding:22px 16px 48px}
+}
 @media (max-width:560px){
   main{padding:20px 14px 48px}
-  .bar .in{padding:12px 14px 10px;gap:8px;height:auto;flex-wrap:wrap}
-  .brand{width:100%}
-  .nav{width:100%;margin:0 -4px}
   table.roll col:nth-child(2){width:62px} table.roll col:nth-child(4){width:84px}
   table.roll .av{display:none}
   table.roll .pill{padding:2px 8px;font-size:12px}
@@ -619,23 +632,30 @@ button.link-danger:hover{text-decoration:underline;background:none}
 }
 </style></head><body>
 {% if active %}
-<header class="bar"><div class="in">
+<div class="shell">
+<aside class="side">
 <a class="brand" href="{{ url_for('today') }}"><i></i>{{ school }}</a>
-<nav class="nav">
-<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}">Today</a>
-<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}">History</a>
+<nav class="nav" aria-label="Main">
+<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg> Today</a>
+<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg> History</a>
 {% if g.get('admin') %}
-<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}">Students</a>
-<a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}">Export</a>
-<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}">Settings</a>
-<a href="{{ url_for('logout') }}" title="Signed in as {{ g.admin.username }}">Log out</a>
-{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}">Admin login</a>{% endif %}
-</nav></div></header>
+<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg> Students</a>
+<a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg> Export</a>
+<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg> Settings</a>
+{% endif %}
+</nav>
+<div class="side-foot nav">
+{% if g.get('admin') %}<div class="who-am-i">Signed in as {{ g.admin.username }}</div>
+<a href="{{ url_for('logout') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Log out</a>
+{% else %}<a class="cta" href="{{ url_for('login', next=request.path) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/></svg> Admin login</a>{% endif %}
+</div>
+</aside>
 <main>
 {% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
 {% block body %}{% endblock %}
 </main>
+</div>
 {% else %}
 <div class="auth"><div class="panel">
 {% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}

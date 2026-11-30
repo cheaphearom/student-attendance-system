@@ -1,0 +1,12 @@
+{% if counts.total %}<div class="panel">
+<div class="panel-h"><h2>{{ _('Attendance, last 30 days') }}</h2>
+<div class="legend-s"><span><i class="lg-ok"></i>{{ _('On time') }}</span><span><i class="lg-late"></i>{{ _('Late') }}</span></div></div>
+<div class="chart" role="img" aria-label="{{ _('Attendance, last 30 days') }}">
+<div class="y">{% for f in [1, 0.75, 0.5, 0.25, 0] %}<span>{{ (trend_max * f)|round|int }}</span>{% endfor %}</div>
+<div class="plot">
+{% for f in [0, 25, 50, 75, 100] %}<i class="grid" style="bottom:{{ f }}%"></i>{% endfor %}
+<div class="bars">{% for t in trend %}<div class="bar{{ ' cur' if t.day == day }}" title="{{ t.day }} · {{ _('On time') }} {{ t.present }} · {{ _('Late') }} {{ t.late }}">
+<span class="b-late" style="height:{{ 100 * t.late / trend_max }}%"></span><span class="b-ok" style="height:{{ 100 * t.present / trend_max }}%"></span></div>{% endfor %}</div>
+</div>
+<div class="x">{% for t in trend %}<span>{{ t.label if loop.index0 % 5 == 4 or loop.last else '' }}</span>{% endfor %}</div>
+</div></div>{% endif %}

@@ -1,0 +1,70 @@
+{% extends 'base.html' %}{% block title %}{{ _('Settings') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Settings') }}</h1></div></div>
+<div class="cols">
+<div class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>{{ _('University and rules') }}</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_general') }}">
+<div class="field"><label for="school_name">{{ _('University name') }}</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="fgrid" style="margin-bottom:14px">
+<div><label for="late_after">{{ _('Late after') }}</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">{{ _('24-hour time, e.g. 07:30') }}</div></div>
+<div><label for="timezone">{{ _('Time zone') }}</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">{{ _('e.g. Asia/Phnom_Penh') }}</div></div>
+<div><label for="co">{{ _('Earliest check-out') }}</label><input id="co" type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"><div class="hint">{{ _('Minutes after arriving') }}</div></div>
+<div><label for="cd">{{ _('Ignore repeat taps') }}</label><input id="cd" type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"><div class="hint">{{ _('Seconds') }}</div></div>
+</div>
+<button>{{ _('Save') }}</button></form></div></div>
+
+<div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_telegram') }}">
+<div class="field"><label for="tok">Bot token</label><input id="tok" type="password" name="telegram_bot_token" autocomplete="off"
+ placeholder="{{ _('Saved, ends in {x}. Leave empty to keep it.', x=cfg.telegram_bot_token[-4:]) if cfg.telegram_bot_token else _('From @BotFather, e.g. 123456789:AAH…') }}">
+{% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> {{ _('Remove the saved token') }}</label>{% endif %}</div>
+<div class="field"><label for="chat">{{ _('Lecturer or department group chat ID') }}</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<div class="row"><button>{{ _('Save') }}</button></div></form>
+<form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">{{ _('Send test message') }}</button></form>
+<div class="sub-sec">
+<h3>{{ _('Daily summary') }}</h3>
+<form method="post" action="{{ url_for('save_summary') }}">
+<label class="check"><input type="checkbox" name="summary_enabled" value="1"{{ ' checked' if cfg.summary_enabled == '1' }}> {{ _('Send a daily attendance summary to the lecturer group') }}</label>
+<div class="row" style="margin-top:12px"><div><label for="st">{{ _('Send at') }}</label><input id="st" type="time" name="summary_time" value="{{ cfg.summary_time }}" required style="width:auto"></div><button>{{ _('Save') }}</button></div>
+<p class="hint">{{ _('Sent once a day after this time, with absent and late students per major and year.') }}
+{{ _('Last sent: {d}', d=cfg.summary_sent_day) if cfg.summary_sent_day else _('Not sent yet') }}</p>
+</form>
+<form method="post" action="{{ url_for('summary_now') }}" style="margin-top:8px"><button class="ghost">{{ _('Send summary now') }}</button></form>
+</div>
+</div></div>
+</div>
+
+<div class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>{{ _('Device key') }}</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">{{ _('Readers use this key to send scans. Copy it into {a} in the ESP32 sketch, or pass it to {b} for the Arduino UNO.', a='<span class="mono">API_KEY</span>', b='<span class="mono">bridge.py --key</span>')|safe }}</p>
+<form method="post" action="{{ url_for('save_device_key') }}" data-confirm-title="{{ _('Save the new device key?') }}" data-confirm="{{ _('Readers using the old key stop working until you put the new key in the ESP32 sketch and the UNO bridge.') }}" data-confirm-button="{{ _('Save key') }}">
+<div class="field"><input id="apikey" name="device_api_key" class="key" required minlength="8" value="{{ cfg.device_api_key }}" aria-label="{{ _('Device key') }}"></div>
+<div class="row">
+<button type="button" class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('apikey').value);this.textContent=T['Copied']">{{ _('Copy') }}</button>
+<button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">{{ _('New key') }}</button>
+<button>{{ _('Save') }}</button></div></form></div></div>
+
+<div class="panel" id="admins"><div class="panel-h"><h2>{{ _('Admins') }}</h2></div>
+<table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">{{ _('(you)') }}</span>{% endif %}</td><td class="mute">{{ _('Since {d}', d=a.created_at[:10]) }}</td>
+<td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" data-confirm-title="{{ _('Remove admin {u}?', u=a.username) }}" data-confirm="{{ _('They will no longer be able to log in.') }}" data-confirm-button="{{ _('Remove') }}"><button class="link-danger">{{ _('Remove') }}</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<div class="panel-b" style="border-top:1px solid var(--line-2)">
+<form method="post" action="{{ url_for('add_admin') }}">
+<label>{{ _('Add an admin') }}</label>
+<div class="row"><div class="grow"><input name="username" placeholder="{{ _('Username') }}" required autocomplete="off" aria-label="{{ _('Add an admin') }}: {{ _('Username') }}"></div>
+<div class="grow"><input type="password" name="password" placeholder="{{ _('Password, 8+ characters') }}" required minlength="8" autocomplete="new-password" aria-label="{{ _('Add an admin') }}: {{ _('Password') }}"></div>
+<button>{{ _('Add') }}</button></div></form>
+<form method="post" action="{{ url_for('change_password') }}" style="margin-top:18px">
+<label>{{ _('Change your password') }}</label>
+<div class="row"><div class="grow"><input type="password" name="current" placeholder="{{ _('Current password') }}" required autocomplete="current-password" aria-label="{{ _('Current password') }}"></div>
+<div class="grow"><input type="password" name="new" placeholder="{{ _('New password') }}" required minlength="8" autocomplete="new-password" aria-label="{{ _('New password') }}"></div>
+<button>{{ _('Change') }}</button></div></form>
+</div></div>
+
+{% if not on_vercel %}<div class="panel"><div class="panel-h"><h2>{{ _('Arduino UNO on this computer') }}</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_serial') }}">
+<div class="fgrid" style="margin-bottom:14px">
+<div><label for="sp">{{ _('Serial port') }}</label><input id="sp" name="serial_port" value="{{ cfg.serial_port }}" placeholder="COM3"><div class="hint">{{ _('Leave empty if no UNO is plugged in') }}</div></div>
+<div><label for="sb">Baud</label><input id="sb" type="number" name="serial_baud" value="{{ cfg.serial_baud }}"></div>
+</div>
+<button>{{ _('Save') }}</button><p class="hint">{{ _('Restart python app.py after changing this.') }}</p></form></div></div>{% endif %}
+</div></div>{% endblock %}

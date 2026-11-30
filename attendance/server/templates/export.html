@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% block title %}{{ _('Export') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Export to Excel') }}</h1></div></div>
+<div class="panel" style="margin-bottom:22px"><div class="panel-h"><h2>{{ _('Monthly report') }}</h2></div><div class="panel-b">
+<form class="row" method="get" action="{{ url_for('export_monthly') }}">
+<div><label for="month">{{ _('Month') }}</label><input id="month" type="month" name="month" value="{{ month }}" required></div>
+<button><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13l3 3 3-3M12 16V10"/></svg>{{ _('Download Excel report') }}</button></form>
+<p class="mute" style="margin:16px 0 0">{{ _("One Excel file: a summary sheet with each student's class days, on time, late, absent, attendance rate and average arrival, and a daily grid sheet.") }}</p>
+</div></div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Daily records (CSV)') }}</h2></div><div class="panel-b">
+<form class="row" method="get" action="{{ url_for('export_csv') }}">
+<div><label for="start">{{ _('From') }}</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
+<div><label for="end">{{ _('To') }}</label><input id="end" type="date" name="end" value="{{ end }}" required></div>
+<button>{{ _('Download CSV') }}</button></form>
+<p class="mute" style="margin:16px 0 0">{{ _('One row per student per day, including absences. The file opens directly in Excel with Khmer names shown correctly.') }}</p>
+</div></div>{% endblock %}

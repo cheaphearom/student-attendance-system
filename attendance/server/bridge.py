@@ -33,6 +33,7 @@ ap.add_argument("--baud", type=int, default=9600)
 ap.add_argument("--url", required=True, help="server base URL, e.g. https://your-app.vercel.app")
 ap.add_argument("--key", required=True, help="Device API key from the dashboard's Settings page")
 ap.add_argument("--device", default="uno-bridge")
+ap.add_argument("--room", default="", help="classroom name from the Timetable (empty = gate reader)")
 ap.add_argument("--timeout", type=float, default=3.5,
                 help="seconds to wait for the server (UNO gives up after 4 s)")
 ap.add_argument("--queue", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_queue.jsonl"),
@@ -62,6 +63,8 @@ send_lock = threading.Lock()  # keeps saved scans and new scans in order
 def post(uid, ts=None):
     """One scan to the server. Returns the reply line, or None if unreachable."""
     data = {"uid": uid, "device": args.device}
+    if args.room:
+        data["room"] = args.room
     if ts:
         data["ts"] = str(int(ts))
     try:

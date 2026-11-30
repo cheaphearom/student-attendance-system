@@ -34,6 +34,7 @@ const char *WIFI_PASSWORD = "";
 const char *SERVER_URL    = "https://student-attendance-system-server.vercel.app/api/scan";
 const char *API_KEY       = "paste-from-settings"; // dashboard -> Settings -> Device API key
 const char *DEVICE_NAME   = "wokwi-esp32";       // letters, digits, - and _ only
+const char *ROOM          = "";      // "" = gate reader. Classroom reader: the room name from the Timetable, e.g. "R201"
 
 // ===================== PIN MAP (change here) =====================
 #define PIN_RC522_SDA    5    // SS
@@ -180,6 +181,7 @@ String postScan(const String &uid, uint32_t ts, bool quiet) {
   http.addHeader("X-API-Key", API_KEY);
 
   String form = "uid=" + uid + "&device=" + DEVICE_NAME;
+  if (ROOM[0]) form += String("&room=") + ROOM;
   if (ts) form += "&ts=" + String(ts);
   int code = http.POST(form);
   String body = code > 0 ? http.getString() : "";

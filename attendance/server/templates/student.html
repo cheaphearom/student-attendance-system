@@ -27,6 +27,18 @@
 <p class="kpi-v num">{{ c.Absent }}<span> {{ _('days') }}</span></p><p class="kpi-d">{{ _('Registered') }} {{ since }}</p></div>
 </section>
 
+{% if subjects %}<div class="panel" style="margin-bottom:22px">
+<div class="panel-h"><h2>{{ _('Classes this term') }}</h2><span class="mute" style="font-size:13px">{{ _('Minimum') }} {{ cfg.class_min_percent }}%</span></div>
+{% if subjects %}<div class="tw"><table>
+<thead><tr><th>{{ _('Subject') }}</th><th>{{ _('Classes') }}</th><th>{{ _('On time') }}</th><th>{{ _('Late') }}</th><th>{{ _('Absent') }}</th><th style="min-width:160px">{{ _('Attendance rate') }}</th></tr></thead>
+<tbody>{% for s in subjects %}{% set low = s.held >= 3 and s.pct < cfg.int('class_min_percent') %}<tr>
+<td><b>{{ s.code }}</b> {{ s.name }}</td><td class="num">{{ s.held }}</td><td class="num">{{ s.present }}</td><td class="num">{{ s.late }}</td><td class="num">{{ s.absent }}</td>
+<td><span class="num" style="font-weight:600;{{ 'color:var(--bad)' if low }}">{{ s.pct }}%</span>{% if low %} <span class="pill p-Absent">{{ _('Below minimum') }}</span>{% endif %}
+<div class="meter" style="margin-top:6px;height:6px"><span class="s-ok" style="width:{{ 100 * s.present / s.held }}%"></span><span class="s-late" style="width:{{ 100 * s.late / s.held }}%"></span></div></td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty-state">{{ _('No class attendance yet.') }}</p>{% endif %}
+</div>
+{% endif %}
 <div class="layout">
 <div class="panel">
 <div class="panel-h"><h2>{{ month_label }}</h2>

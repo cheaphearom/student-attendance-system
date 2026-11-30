@@ -1,0 +1,53 @@
+{% extends 'base.html' %}{% block title %}{{ _('Classes') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Classes') }}</h1><p>{{ day_label }}{% if is_today %} · {{ _('Today') }}{% endif %}</p></div>
+<div class="row">
+<form class="row" method="get" action="{{ url_for('classes_today') }}"><input type="date" name="date" value="{{ day }}" aria-label="{{ _('Date') }}" onchange="this.form.submit()"></form>
+{% if not is_today %}<a class="btn ghost" href="{{ url_for('classes_today') }}">{{ _('Today') }}</a>{% endif %}
+{% if g.admin %}<a class="btn" href="{{ url_for('timetable') }}">{{ _('Timetable') }}</a>{% endif %}
+</div></div>
+
+{% if holiday %}<div class="holiday-banner">{{ _('Holiday: {name}', name=holiday) }}</div>{% endif %}
+
+<section class="kpis">
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span>{{ _('Sessions') }}</div>
+<p class="kpi-v num">{{ sessions|length }}</p><p class="kpi-d">{{ _('{n} live now', n=sessions|selectattr('state', 'equalto', 'live')|list|length) }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div>
+<p class="kpi-v num">{{ tot.present }}</p><p class="kpi-d">{{ _('taps before the late time') }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
+<p class="kpi-v num">{{ tot.late }}</p><p class="kpi-d">{{ _('Late after start + {m} min', m=cfg.int('class_late_minutes')) }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
+<p class="kpi-v num">{{ tot.absent }}</p><p class="kpi-d">{{ _('counted when a class ends') }}</p></div>
+</section>
+
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Sessions') }}</h2><span class="badge num">{{ sessions|length }}</span></div>
+{% if sessions %}<div class="tw"><table class="sessions">
+<thead><tr><th>{{ _('Time') }}</th><th>{{ _('Subject') }}</th><th>{{ _('Room') }}</th><th class="hide-sm">{{ _('Class group') }}</th><th>{{ _('Came') }}</th><th>{{ _('Status') }}</th></tr></thead>
+<tbody>{% for x in sessions %}{% set c = x.c %}{% set came = x.present + x.late %}
+<tr class="click" onclick="location.href='{{ url_for('class_session', tid=c.id, day=day) }}'">
+<td class="num nowrap"><b>{{ c.start_time }}</b><small class="mute"> – {{ c.end_time }}</small></td>
+<td><a class="plain-link" href="{{ url_for('class_session', tid=c.id, day=day) }}"><b>{{ c.code }}</b> {{ c.subject }}</a>{% if c.lecturer %}<small class="mute" style="display:block">{{ c.lecturer }}</small>{% endif %}</td>
+<td><span class="room">{{ c.room }}</span></td>
+<td class="hide-sm">{{ x.group }}</td>
+<td style="min-width:120px"><span class="num"><b>{{ came }}</b>/{{ x.expected }}</span>
+<div class="meter" style="margin-top:6px;height:6px"><span class="s-ok" style="width:{{ (100 * x.present / x.expected) if x.expected else 0 }}%"></span><span class="s-late" style="width:{{ (100 * x.late / x.expected) if x.expected else 0 }}%"></span><span class="s-bad" style="width:{{ (100 * x.absent / x.expected) if x.expected else 0 }}%"></span></div></td>
+<td><span class="pill p-{{ x.state }}">{{ _({'live':'Live','upcoming':'Upcoming','done':'Finished'}[x.state]) }}</span></td>
+</tr>{% endfor %}</tbody></table></div>
+{% elif not has_tt %}<div class="empty-state"><p style="margin:0 0 14px;color:var(--ink);font-size:16px">{{ _('No timetable yet') }}</p>
+<p style="margin:0 0 16px">{{ _('Add subjects and weekly classes, and put a reader in each room.') }}</p>{% if g.admin %}<a class="btn" href="{{ url_for('timetable') }}">{{ _('Set up timetable') }}</a>{% endif %}</div>
+{% else %}<p class="empty-state">{{ _('No classes on this day.') }}</p>{% endif %}
+</div>
+
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Below {p}%', p=cfg.int('class_min_percent')) }}</h2><span class="badge num">{{ low|length }}</span></div>
+{% if low %}<ul class="daylist">{% for w in low %}<li>
+<div><b>{% if g.admin %}<a class="plain-link" href="{{ url_for('student_detail', sid=w.student.id) }}">{{ w.student.name }}</a>{% else %}{{ w.student.name }}{% endif %}</b>
+<small>{{ w.subject.code }} {{ w.subject.name }} · {{ _('{a} of {h} classes', a=w.att, h=w.held) }}</small></div>
+<span class="pill p-Absent num">{{ w.pct }}%</span></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('Every student is above the minimum.') }}</p>{% endif %}
+<p class="hint low-hint">{{ _('Counted after {n} classes in a subject. Students with a Telegram chat ID get a warning when they drop below.', n=3) }}</p>
+</div>
+</div>
+{% if is_today %}<script>setTimeout(() => location.reload(), 60000);</script>{% endif %}
+{% endblock %}

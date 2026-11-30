@@ -15,18 +15,32 @@
 {%- endmacro %}
 <section class="kpis">
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/></svg></span>{{ _('Arrived') if past else _('Arrived so far') }}</div>
-<div class="kpi-row"><p class="kpi-v num">{{ counts.present + counts.late }}<span> / {{ counts.total }}</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.arrived, "#3B82F6") }}</span></div>
+<div class="kpi-row"><p class="kpi-v num"><b class="cnt" data-k="arrived">{{ counts.present + counts.late }}</b><span> / <i class="cnt" data-k="total">{{ counts.total }}</i></span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.arrived, "#3B82F6") }}</span></div>
 {{ delta(counts.present + counts.late, prev.arrived) }}</div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div>
-<div class="kpi-row"><p class="kpi-v num">{{ counts.present }}<span> {{ (100 * counts.present / counts.total)|round|int }}%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.present, "#22C55E") }}</span></div>
+<div class="kpi-row"><p class="kpi-v num"><b class="cnt" data-k="present">{{ counts.present }}</b><span> <i class="cnt" data-k="present_pct">{{ (100 * counts.present / counts.total)|round|int }}</i>%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.present, "#22C55E") }}</span></div>
 {{ delta(counts.present, prev.present) }}</div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
-<div class="kpi-row"><p class="kpi-v num">{{ counts.late }}<span> {{ (100 * counts.late / counts.total)|round|int }}%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.late, "#F59E0B") }}</span></div>
+<div class="kpi-row"><p class="kpi-v num"><b class="cnt" data-k="late">{{ counts.late }}</b><span> <i class="cnt" data-k="late_pct">{{ (100 * counts.late / counts.total)|round|int }}</i>%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.late, "#F59E0B") }}</span></div>
 {{ delta(counts.late, prev.late, False) }}</div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
-<div class="kpi-row"><p class="kpi-v num">{{ counts.absent }}<span> {{ (100 * counts.absent / counts.total)|round|int }}%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.absent, "#F87171") }}</span></div>
+<div class="kpi-row"><p class="kpi-v num"><b class="cnt" data-k="absent">{{ counts.absent }}</b><span> <i class="cnt" data-k="absent_pct">{{ (100 * counts.absent / counts.total)|round|int }}</i>%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.absent, "#F87171") }}</span></div>
 {{ delta(counts.absent, prev.absent, False) }}</div>
 </section>
 {% else %}<div class="panel empty-state"><p style="margin:0 0 12px;font-size:16px;color:var(--ink)">{{ _('No students registered yet') }}</p>
 {% if g.admin %}<a class="btn" href="{{ url_for('students') }}">{{ _('Register students') }}</a>{% else %}<p class="mute" style="margin:0">{{ _("An admin needs to register the students' cards first.") }}</p>{% endif %}</div>
 {% endif %}
+<script>
+/* Count the KPI numbers up once when the page opens (skipped for reduced motion). */
+(function(){
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const els = document.querySelectorAll('.kpis .cnt');
+  els.forEach(el => { el.dataset.v = el.textContent.trim(); el.textContent = '0'; });
+  const t0 = performance.now(), dur = 900;
+  (function step(now){
+    const p = Math.min((now - t0) / dur, 1), e = 1 - Math.pow(1 - p, 3);
+    els.forEach(el => { el.textContent = Math.round(+el.dataset.v * e); });
+    if (p < 1) requestAnimationFrame(step);
+  })(t0);
+})();
+</script>

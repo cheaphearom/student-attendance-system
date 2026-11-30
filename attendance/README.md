@@ -283,6 +283,14 @@ Days when nobody scanned (weekends, holidays) are skipped. **Send summary now** 
 After 5 wrong passwords for one username within 15 minutes, that username is locked for 5 minutes (30 wrong attempts
 from one IP address locks that address). The lock is stored in the database, so it works on Vercel too.
 
+## Gate display (TV at the entrance)
+
+Open **Gate display** in the sidebar (or `https://<your-site>/display`) on a TV or monitor next to the reader and
+press the full-screen button. It shows a big clock, today's numbers and the latest arrivals; every tap appears as a
+large card for a few seconds — **green** "Welcome · On time 07:12", **amber** late, **blue** goodbye, **red** unknown
+card. It updates every 3 seconds, needs no login (it shows the same names as the public Today page) and supports
+ខ្មែរ / EN. Tip: in Chrome, the TV's browser can start straight into it with `--kiosk https://<your-site>/display`.
+
 ## Language and dark mode
 
 The header has a **ខ្មែរ / EN** switch and a sun/moon button. The language is remembered per browser (cookie), and the

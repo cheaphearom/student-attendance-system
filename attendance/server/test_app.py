@@ -404,6 +404,27 @@ class AttendanceTest(unittest.TestCase):
             conn.execute("DELETE FROM attendance WHERE student_id IN (?, ?)", (sid, pid))
             conn.execute("DELETE FROM students WHERE id IN (?, ?)", (sid, pid))
 
+    def test_gate_display_and_live_api(self):
+        pub = appmod.app.test_client()                      # no login
+        r = pub.get("/display")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Tap your card", r.data.decode())
+        self.login()
+        self.c.post("/students/save", data={"uid": "D15D15D1", "name": "Display Student"})
+        self.scan("D15D15D1")
+        c = pub.get("/api/summary").get_json()
+        self.assertEqual(set(c) >= {"total", "arrived", "present", "late", "absent", "present_pct", "holiday"}, True)
+        self.assertEqual(c["arrived"], c["present"] + c["late"])
+        self.assertEqual(c["absent"], c["total"] - c["arrived"])
+        scans = pub.get("/api/scans").get_json()
+        top = next(x for x in scans if x["name"] == "Display Student")
+        self.assertIsInstance(top["id"], int)
+        self.assertIn(top["status"], ("Present", "Late"))
+        self.assertIsNone(top["uid"])                       # still hidden from the public
+        self.c.set_cookie("lang", "km")
+        self.assertIn("សូមស្កេនកាតរបស់អ្នក", self.c.get("/display").data.decode())
+        self.c.set_cookie("lang", "en")
+
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])

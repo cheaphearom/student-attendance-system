@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "author": "attendance system test",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-lcd1602", "id": "lcd1", "top": -170, "left": 220, "attrs": { "pins": "i2c" } },
+    { "type": "wokwi-servo", "id": "servo1", "top": 150, "left": 300, "attrs": {} },
+    { "type": "wokwi-led", "id": "ledG", "top": -150, "left": -120, "attrs": { "color": "green" } },
+    { "type": "wokwi-led", "id": "ledR", "top": -150, "left": -60, "attrs": { "color": "red" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": -70, "left": -130, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": -70, "left": -70, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": -160, "left": 40, "attrs": { "volume": "0.3" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:21", "lcd1:SDA", "green", [] ],
+    [ "esp:22", "lcd1:SCL", "blue", [] ],
+    [ "esp:5V", "lcd1:VCC", "red", [] ],
+    [ "esp:GND.1", "lcd1:GND", "black", [] ],
+    [ "esp:13", "servo1:PWM", "orange", [] ],
+    [ "esp:5V", "servo1:V+", "red", [] ],
+    [ "esp:GND.1", "servo1:GND", "black", [] ],
+    [ "esp:25", "r1:1", "green", [] ],
+    [ "r1:2", "ledG:A", "green", [] ],
+    [ "ledG:C", "esp:GND.1", "black", [] ],
+    [ "esp:26", "r2:1", "red", [] ],
+    [ "r2:2", "ledR:A", "red", [] ],
+    [ "ledR:C", "esp:GND.1", "black", [] ],
+    [ "esp:14", "bz1:2", "purple", [] ],
+    [ "bz1:1", "esp:GND.1", "black", [] ]
+  ],
+  "dependencies": {}
+}

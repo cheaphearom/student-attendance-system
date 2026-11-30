@@ -124,14 +124,28 @@ CREATE TABLE IF NOT EXISTS login_failures (
     first_at     TEXT NOT NULL,
     locked_until TEXT
 );
+CREATE TABLE IF NOT EXISTS departments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE,
+    chat_id    TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS majors (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL UNIQUE,
+    department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+    created_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS subjects (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     code             TEXT NOT NULL UNIQUE,
     name             TEXT NOT NULL,
     lecturer         TEXT,
     lecturer_chat_id TEXT,
-    major            TEXT,
+    major            TEXT,     -- old single-major field (kept for old databases)
     year             INTEGER,
+    department_id    INTEGER,  -- whole department takes it ...
+    majors           TEXT,     -- ... or these majors, 'A|B|C' (both empty = everyone)
     created_at       TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS timetable (
@@ -299,6 +313,11 @@ def migrate_students(conn):
     scan_cols = table_columns(conn, "scans")
     if scan_cols and "room" not in scan_cols:
         conn.execute("ALTER TABLE scans ADD COLUMN room TEXT")
+    subj_cols = table_columns(conn, "subjects")
+    if subj_cols and "majors" not in subj_cols:
+        conn.execute("ALTER TABLE subjects ADD COLUMN department_id INTEGER")
+        conn.execute("ALTER TABLE subjects ADD COLUMN majors TEXT")
+        conn.execute("UPDATE subjects SET majors = major WHERE major IS NOT NULL AND major != ''")
     cols = table_columns(conn, "students")
     for col, typ in (("major", "TEXT"), ("year", "INTEGER"), ("chat_id", "TEXT")):
         if col not in cols:
@@ -331,6 +350,8 @@ def ensure_db():
             else:
                 conn.raw.executescript(SCHEMA_SQLITE)
             migrate_students(conn)
+            if table_columns(conn, "majors"):
+                sync_majors(conn)
             for key, make in GENERATED.items():
                 # DO NOTHING keeps the first value if two instances race
                 conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
@@ -381,8 +402,8 @@ KM = {
     "Loading…": "កំពុងផ្ទុក…", "Try a card": "សាកល្បងកាត",
     "Card UID, without a reader": "លេខ UID កាត (មិនចាំបាច់ម៉ាស៊ីនអាន)", "Scan": "ស្កេន",
     "Reader would show:": "អេក្រង់ម៉ាស៊ីននឹងបង្ហាញ៖",
-    "Messages go to the lecturer group, and to students who have a chat ID.":
-        "សារត្រូវផ្ញើទៅក្រុមសាស្ត្រាចារ្យ និងទៅនិស្សិតដែលមាន Chat ID។",
+    "Students get their own messages. The lecturer group gets unknown cards and the summaries.":
+        "និស្សិតទទួលបានសាររបស់ខ្លួន។ ក្រុមសាស្ត្រាចារ្យទទួលបានតែកាតមិនស្គាល់ និងសេចក្ដីសង្ខេប។",
     "Not set up yet. Add the bot token and chat ID in": "មិនទាន់រៀបចំនៅឡើយ។ បញ្ចូល Bot token និង Chat ID នៅក្នុង",
     "Send test message": "ផ្ញើសារសាកល្បង", "In": "ចូល", "Out": "ចេញ", "Again": "ម្តងទៀត",
     "Denied": "បដិសេធ", "Unknown card": "កាតមិនស្គាល់", "Register": "ចុះឈ្មោះ",
@@ -621,6 +642,51 @@ KM.update({
     "{a} of {h} classes": "{a} ក្នុងចំណោម {h} ដង",
     "{n} live now": "{n} កំពុងរៀន",
     "{s} subjects · {n} classes a week": "{s} មុខវិជ្ជា · {n} ម៉ោងក្នុងមួយសប្ដាហ៍",
+    "A student only needs a major; the department follows from it. A subject can be for a whole department or for chosen majors (Timetable).":
+        "និស្សិតត្រូវការតែជំនាញ ហើយដេប៉ាតឺម៉ង់កំណត់តាមជំនាញ។ មុខវិជ្ជាអាចសម្រាប់ដេប៉ាតឺម៉ង់ទាំងមូល ឬជំនាញដែលបានជ្រើស (កាលវិភាគ)។",
+    "Add department": "បន្ថែមដេប៉ាតឺម៉ង់",
+    "Add one": "បន្ថែមមួយ",
+    "Add one, e.g. IT, and tick its majors.": "បន្ថែមមួយ ឧ. IT ហើយធីកជំនាញរបស់វា។",
+    "All of {d}": "{d} ទាំងអស់",
+    "All students": "និស្សិតទាំងអស់",
+    "Choose a department.": "សូមជ្រើសរើសដេប៉ាតឺម៉ង់។",
+    "Choose at least one major.": "សូមជ្រើសរើសជំនាញយ៉ាងហោចណាស់មួយ។",
+    "Chosen majors": "ជំនាញដែលបានជ្រើស",
+    "Delete {d}?": "លុប {d}?",
+    "Department Telegram chat ID": "Telegram chat ID របស់ដេប៉ាតឺម៉ង់",
+    "Department deleted. Its majors and students are kept.": "បានលុបដេប៉ាតឺម៉ង់។ ជំនាញ និងនិស្សិតនៅតែរក្សាទុក។",
+    "Department name": "ឈ្មោះដេប៉ាតឺម៉ង់",
+    "Department name is required.": "ត្រូវការឈ្មោះដេប៉ាតឺម៉ង់។",
+    "Department saved.": "បានរក្សាទុកដេប៉ាតឺម៉ង់។",
+    "Department {d} already exists.": "ដេប៉ាតឺម៉ង់ {d} មានរួចហើយ។",
+    "Departments": "ដេប៉ាតឺម៉ង់",
+    "Edit department": "កែដេប៉ាតឺម៉ង់",
+    "Every major is in a department.": "គ្រប់ជំនាញស្ថិតក្នុងដេប៉ាតឺម៉ង់។",
+    "Everyone": "គ្រប់គ្នា",
+    "Gets this department's daily and class summaries.": "ទទួលសេចក្ដីសង្ខេបប្រចាំថ្ងៃ និងប្រចាំថ្នាក់របស់ដេប៉ាតឺម៉ង់នេះ។",
+    "Group majors into departments (faculties), e.g. IT: Software Engineering, Network Engineering.":
+        "ដាក់ជំនាញជាក្រុមតាមដេប៉ាតឺម៉ង់ (មហាវិទ្យាល័យ) ឧ. IT៖ Software Engineering, Network Engineering។",
+    "Its majors and students are kept; they just won't belong to a department.": "ជំនាញ និងនិស្សិតនៅតែរក្សាទុក គ្រាន់តែមិននៅក្នុងដេប៉ាតឺម៉ង់។",
+    "Major removed.": "បានដកជំនាញចេញ។",
+    "Majors in this department": "ជំនាញក្នុងដេប៉ាតឺម៉ង់នេះ",
+    "Majors without a department": "ជំនាញដែលគ្មានដេប៉ាតឺម៉ង់",
+    "Name, Telegram chat and its majors.": "ឈ្មោះ Telegram chat និងជំនាញរបស់វា។",
+    "New majors, comma separated: Software Engineering, Network Engineering": "ជំនាញថ្មី ដាក់សញ្ញាក្បៀស៖ Software Engineering, Network Engineering",
+    "No Telegram chat: summaries go to the main channel": "គ្មាន Telegram chat៖ សេចក្ដីសង្ខេបទៅឆានែលធំ",
+    "No departments yet": "មិនទាន់មានដេប៉ាតឺម៉ង់",
+    "No departments yet.": "មិនទាន់មានដេប៉ាតឺម៉ង់។",
+    "No majors yet. Edit to add some.": "មិនទាន់មានជំនាញ។ ចុចកែដើម្បីបន្ថែម។",
+    "No student has this major.": "គ្មាននិស្សិតណារៀនជំនាញនេះទេ។",
+    "Other majors, comma separated": "ជំនាញផ្សេងទៀត ដាក់សញ្ញាក្បៀស",
+    "Remove {m}?": "ដក {m}?",
+    "Who takes it": "អ្នកណារៀន",
+    "Whole department": "ដេប៉ាតឺម៉ង់ទាំងមូល",
+    "summaries go to this department chat": "សេចក្ដីសង្ខេបទៅ chat របស់ដេប៉ាតឺម៉ង់នេះ",
+    "{m} still has students. Change their major first.": "{m} នៅមាននិស្សិត។ សូមប្ដូរជំនាញរបស់ពួកគេជាមុន។",
+    "{n} students": "និស្សិត {n} នាក់",
+    "1 student": "និស្សិត 1 នាក់",
+    "Gets one summary after each class. Empty = the department chat, or the main group.":
+        "ទទួលសេចក្ដីសង្ខេបមួយក្រោយថ្នាក់នីមួយៗ។ ទុកទទេ = chat របស់ដេប៉ាតឺម៉ង់ ឬក្រុមធំ។",
     "Monday": "ថ្ងៃច័ន្ទ", "Tuesday": "ថ្ងៃអង្គារ", "Wednesday": "ថ្ងៃពុធ", "Thursday": "ថ្ងៃព្រហស្បតិ៍",
     "Friday": "ថ្ងៃសុក្រ", "Saturday": "ថ្ងៃសៅរ៍", "Sunday": "ថ្ងៃអាទិត្យ",
 })
@@ -867,8 +933,9 @@ def process_scan(raw_uid, source="unknown", at=None):
         text, chat, card = notify
         if at:
             text += "\n<i>Saved offline by the reader, sent later</i>"
-        photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
-        telegram_notify(cfg, text, chat, photo=photo)
+        # Scans are short text messages (images only for summaries). The student
+        # gets their own check-in/out; the lecturer group only hears about unknown cards.
+        telegram_notify(cfg, text, chat, staff=card[0] == "unknown")
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -895,19 +962,81 @@ def minutes_hm(n):
     return f"{n // 60:02d}:{n % 60:02d}"
 
 
-def in_group(subj, st):
-    """Does student `st` take subject `subj`? Empty major / year on the subject means 'any'."""
-    sm = (subj["major"] or "").strip().casefold()
-    if sm and sm != (st["major"] or "").strip().casefold():
+def mkey(name):
+    return (name or "").strip().casefold()
+
+
+def subject_majors(subj):
+    return [m.strip() for m in (subj["majors"] or "").split("|") if m.strip()]
+
+
+def dept_map(conn):
+    """{major (casefolded): {"id", "name", "chat_id"}} for majors that belong to a department."""
+    return {mkey(r["major"]): {"id": r["id"], "name": r["name"], "chat_id": r["chat_id"]}
+            for r in conn.execute("SELECT m.name AS major, d.id, d.name, d.chat_id FROM majors m "
+                                  "JOIN departments d ON d.id = m.department_id").fetchall()}
+
+
+def in_group(subj, st, dmap):
+    """Does student `st` take subject `subj`? A subject is for a whole department,
+    for chosen majors, or (neither set) for everyone; plus an optional year."""
+    if subj["year"] and subj["year"] != st["year"]:
         return False
-    return not subj["year"] or subj["year"] == st["year"]
+    if subj["department_id"]:
+        d = dmap.get(mkey(st["major"]))
+        return bool(d) and d["id"] == subj["department_id"]
+    ms = {mkey(m) for m in subject_majors(subj)}
+    return not ms or mkey(st["major"]) in ms
 
 
-def subject_label(subj):
-    major, year = (subj["major"] or "").strip(), subj["year"]
-    if major and year:
-        return f"{major}, Year {year}"
-    return major or (f"Year {year}" if year else "All students")
+def subject_label(subj, t=None):
+    """'All of IT, Year 1' / 'Software Engineering + Network Engineering, Year 2'.
+    `t` translates (UI); Telegram uses English."""
+    t = t or (lambda text, **kw: text.format(**kw) if kw else text)
+    if subj["department_id"] and subj["dept_name"]:
+        who = t("All of {d}", d=subj["dept_name"])
+    else:
+        ms = subject_majors(subj)
+        who = " + ".join(ms) if ms else t("All students")
+    return f"{who}, {t('Year {n}', n=subj['year'])}" if subj["year"] else who
+
+
+def subject_chat(c, dmap):
+    """Where the class summary goes: lecturer, else the subject's department chat, else None (main group)."""
+    chat = (c["lecturer_chat_id"] or "").strip()
+    if chat:
+        return chat
+    if c["department_id"]:
+        return (c["dept_chat"] or "").strip() or None
+    chats = {(dmap.get(mkey(m)) or {}).get("chat_id") or "" for m in subject_majors(c)}
+    return chats.pop().strip() or None if len(chats) == 1 else None
+
+
+def ensure_major(conn, name):
+    name = (name or "").strip()[:80]
+    if name and not conn.execute("SELECT 1 FROM majors WHERE LOWER(name) = LOWER(?)", (name,)).fetchone():
+        conn.execute("INSERT INTO majors (name, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                     (name, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+
+def sync_majors(conn):
+    """Every major typed on a student also exists in the majors list."""
+    for r in conn.execute("SELECT DISTINCT major FROM students WHERE major IS NOT NULL AND major != ''").fetchall():
+        ensure_major(conn, r["major"])
+
+
+def group_label(major, year, dmap, t=_):
+    """Report heading for a major + year, with its department: 'IT · Software Engineering, Year 2'."""
+    major = (major or "").strip()
+    yr = t("Year {n}", n=year) if year else ""
+    label = ", ".join(x for x in (major, yr) if x) or t("No major set")
+    d = dmap.get(mkey(major))
+    return f"{d['name']} · {label}" if d else label
+
+
+def group_key(major, year, dmap):
+    d = dmap.get(mkey(major))
+    return (d["name"].casefold() if d else "~", mkey(major) or "~", year or 99)
 
 
 def class_late_after(cfg, start):
@@ -915,8 +1044,12 @@ def class_late_after(cfg, start):
 
 
 TT_SELECT = ("SELECT t.id, t.subject_id, t.weekday, t.start_time, t.end_time, t.room, t.active, t.created_at, "
-             "s.code, s.name AS subject, s.lecturer, s.lecturer_chat_id, s.major, s.year "
-             "FROM timetable t JOIN subjects s ON s.id = t.subject_id ")
+             "s.code, s.name AS subject, s.lecturer, s.lecturer_chat_id, s.year, s.department_id, s.majors, "
+             "d.name AS dept_name, d.chat_id AS dept_chat "
+             "FROM timetable t JOIN subjects s ON s.id = t.subject_id "
+             "LEFT JOIN departments d ON d.id = s.department_id ")
+SUBJ_SELECT = ("SELECT s.*, d.name AS dept_name, d.chat_id AS dept_chat FROM subjects s "
+               "LEFT JOIN departments d ON d.id = s.department_id ")
 
 
 def process_class_scan(raw_uid, room, source="unknown", at=None):
@@ -947,7 +1080,8 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
                     c for c in conn.execute(TT_SELECT + "WHERE t.active = 1 AND t.room = ? AND t.weekday = ? "
                                             "ORDER BY t.start_time", (room, ts.weekday())).fetchall()
                     if hm_minutes(c["start_time"]) - before <= now_min <= hm_minutes(c["end_time"])]
-                mine = [c for c in cands if in_group(c, st)]
+                dmap = dept_map(conn)
+                mine = [c for c in cands if in_group(c, st, dmap)]
                 if hol:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Holiday today")
                 elif not cands:
@@ -985,8 +1119,7 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
         if at:
             text += "\n<i>Saved offline by the reader, sent later</i>"
         if chat or staff:
-            photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
-            telegram_notify(cfg, text, chat, staff=staff, photo=photo)
+            telegram_notify(cfg, text, chat, staff=staff)  # text only: images are for summaries
     print(f"[class] {hms} {room:<6} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -1018,6 +1151,7 @@ def close_due_sessions():
         min_pct = cfg.int("class_min_percent")
         term = cfg.get("term_start") or ""
         students = conn.execute("SELECT * FROM students").fetchall()
+        dmap = dept_map(conn)
         for d in (today_ - timedelta(days=1), today_):
             ds = d.isoformat()
             if ds < term or conn.execute("SELECT 1 FROM holidays WHERE day = ?", (ds,)).fetchone():
@@ -1037,7 +1171,7 @@ def close_due_sessions():
                 marked = {r["student_id"]: r for r in conn.execute(
                     "SELECT student_id, time, status FROM class_attendance WHERE timetable_id = ? AND day = ?",
                     (c["id"], ds)).fetchall()}
-                roster = [st for st in students if in_group(c, st) and (st["created_at"] or "") <= starts]
+                roster = [st for st in students if in_group(c, st, dmap) and (st["created_at"] or "") <= starts]
                 absent = [st for st in roster if st["id"] not in marked]
                 for st in absent:
                     conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, status) "
@@ -1047,7 +1181,7 @@ def close_due_sessions():
                 by_id = {st["id"]: st for st in students}
                 late = [by_id[i] for i, r in marked.items() if r["status"] == "Late" and i in by_id]
                 came = len(marked)
-                outbox.append(class_summary_msg(cfg, c, ds, came, len(roster), late, absent, marked))
+                outbox.append(class_summary_msg(cfg, c, ds, came, len(roster), late, absent, marked, dmap))
                 for st in absent:
                     att, held = subject_rate(conn, cfg, c["subject_id"], st["id"])
                     if not st["chat_id"] or held < WARN_MIN_HELD:
@@ -1056,12 +1190,12 @@ def close_due_sessions():
                     if pct < min_pct and (held - 1 < WARN_MIN_HELD or prev >= min_pct):
                         outbox.append(class_warning_msg(cfg, c, st, att, held, min_pct))
     for text, chat, staff, card in outbox:
-        photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
+        photo = card_png(card[0], cfg, *card[1:]) if card and cfg.get("telegram_bot_token") else None
         telegram_notify(cfg, text, chat, staff=staff, photo=photo)
     return len(outbox)
 
 
-def class_summary_msg(cfg, c, ds, came, total, late, absent, marked):
+def class_summary_msg(cfg, c, ds, came, total, late, absent, marked, dmap):
     e = html.escape
 
     def names(rs, with_time=False):
@@ -1082,9 +1216,9 @@ def class_summary_msg(cfg, c, ds, came, total, late, absent, marked):
     card = (kind, f"{c['code']}  {c['subject']}", f"{subject_label(c)}  ·  Room {c['room']}",
             f"{came}/{total}", f"On time {came - len(late)}  ·  Late {len(late)}  ·  Absent {len(absent)}",
             f"{c['start_time']}–{c['end_time']}", "Class summary")
-    # the lecturer gets it; without a lecturer chat ID it goes to the main group
-    chat = (c["lecturer_chat_id"] or "").strip()
-    return text, chat or None, not chat, card
+    # the lecturer gets it; else the department's chat; else the main group
+    chat = subject_chat(c, dmap)
+    return text, chat, not chat, card
 
 
 def class_warning_msg(cfg, c, st, att, held, min_pct):
@@ -1093,9 +1227,7 @@ def class_warning_msg(cfg, c, st, att, held, min_pct):
     text = (f"<b>Attendance warning · {e(c['code'])} {e(c['subject'])}</b>\n"
             f"{e(st['name'])}: you attended {att} of {held} classes ({pct}%).\n"
             f"The minimum is {min_pct}%. Please talk to your lecturer.")
-    card = ("unknown", st["name"], f"{c['code']}  ·  {c['subject']}", f"{pct}%",
-            f"Attended {att} of {held} classes  ·  minimum {min_pct}%", "Below minimum", "Attendance warning")
-    return text, st["chat_id"], False, card
+    return text, st["chat_id"], False, None  # text only
 
 
 _close_at = 0.0
@@ -1133,6 +1265,7 @@ def sessions_for_day(conn, cfg, ds):
                         "ca WHERE ca.timetable_id = t.id AND ca.day = ?)) ORDER BY t.start_time, t.room",
                         (d.weekday(), ds)).fetchall()
     students = conn.execute("SELECT id, major, year, created_at FROM students").fetchall()
+    dmap = dept_map(conn)
     counts = {}
     for r in conn.execute("SELECT timetable_id, status, COUNT(*) AS n FROM class_attendance WHERE day = ? "
                           "GROUP BY timetable_id, status", (ds,)).fetchall():
@@ -1141,12 +1274,12 @@ def sessions_for_day(conn, cfg, ds):
     for c in rows:
         k = counts.get(c["id"], {})
         starts = f"{ds}T{c['start_time']}"
-        expected = sum(1 for st in students if in_group(c, st) and (st["created_at"] or "") <= starts)
+        expected = sum(1 for st in students if in_group(c, st, dmap) and (st["created_at"] or "") <= starts)
         state = session_state(cfg, c, ds)
         present, late = k.get("Present", 0), k.get("Late", 0)
         absent = k.get("Absent", 0) if state == "done" else 0
         out.append({"c": c, "state": state, "present": present, "late": late, "absent": absent,
-                    "expected": max(expected, present + late + absent), "group": subject_label(c)})
+                    "expected": max(expected, present + late + absent), "group": subject_label(c, _)})
     return out
 
 
@@ -1319,13 +1452,12 @@ def day_report(day):
 def report_ctx(day):
     """Template context for the hero + per-class tables (Today and History)."""
     rows, counts = day_report(day)
+    with db() as conn:
+        dmap = dept_map(conn)
     groups = {}
     for r in rows:
-        key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
-        major = (r["major"] or "").strip()
-        yr = _("Year {n}", n=r["year"]) if r["year"] else ""
-        label = ", ".join(x for x in (major, yr) if x) or _("No major set")
-        groups.setdefault(key, (label, []))[1].append(r)
+        key = group_key(r["major"], r["year"], dmap)
+        groups.setdefault(key, (group_label(r["major"], r["year"], dmap), []))[1].append(r)
     d = date.fromisoformat(day)
     prev = (d - timedelta(days=1)).isoformat()
     first = (d - timedelta(days=29)).isoformat()
@@ -1599,10 +1731,7 @@ def test_telegram():
         now = cfg.now()
         caption = (f"<b>Test message</b>\nThe attendance bot is connected.\n"
                    f"{now:%Y-%m-%d %H:%M} · {html.escape(cfg['school_name'])}")
-        png = card_png("info", cfg, "Telegram is connected", "Check-in and check-out messages will look like this",
-                       now.strftime("%H:%M"), english_date(now.date().isoformat()), "Test", "Test message")
-        r = (telegram_post_photo(token, chat_id, png, caption) if png
-             else telegram_post(token, chat_id, caption))
+        r = telegram_post(token, chat_id, caption)
         if r.ok:
             flash(_("Test message sent ✔"), "ok")
         else:
@@ -1626,10 +1755,12 @@ def students():
         unknown = conn.execute(
             "SELECT uid, MAX(ts) AS last FROM scans WHERE uid NOT IN (SELECT uid FROM students) "
             "GROUP BY uid ORDER BY last DESC LIMIT 12").fetchall()
+        dmap = dept_map(conn)
         edit = None
         if (request.args.get("edit") or "").isdigit():
             edit = conn.execute("SELECT * FROM students WHERE id = ?", (int(request.args["edit"]),)).fetchone()
-    return render_template("students.html", active="students", rows=rows, edit=edit, majors=majors,
+    depts = {mk: d["name"] for mk, d in dmap.items()}
+    return render_template("students.html", active="students", rows=rows, edit=edit, majors=majors, depts=depts,
                            unknown=unknown, prefill=normalize_uid(request.args.get("uid", "")))
 
 
@@ -1744,6 +1875,8 @@ def import_students():
                              (uid, rec.get("student_code", ""), name, rec.get("major", ""), year,
                               rec.get("chat_id", ""), now_s))
                 added += 1
+    with db() as conn:
+        sync_majors(conn)
     flash(_("Import finished: {a} added, {u} updated, {s} skipped.", a=added, u=updated, s=len(errors)),
           "ok" if not errors else "info")
     if errors:
@@ -1778,6 +1911,7 @@ def save_student():
             (f.get("major") or "").strip(), year, (f.get("chat_id") or "").strip())
     try:
         with db() as conn:
+            ensure_major(conn, f.get("major"))
             if (f.get("id") or "").isdigit():
                 conn.execute("UPDATE students SET uid=?, student_code=?, name=?, major=?, year=?, "
                              "chat_id=? WHERE id=?", vals + (int(f["id"]),))
@@ -2138,8 +2272,9 @@ def class_session(tid, day):
             "SELECT student_id, time, status FROM class_attendance WHERE timetable_id = ? AND day = ?",
             (tid, day)).fetchall()}
         starts = f"{day}T{c['start_time']}"
+        dmap = dept_map(conn)
         students = [st for st in conn.execute("SELECT * FROM students ORDER BY name").fetchall()
-                    if (in_group(c, st) and (st["created_at"] or "") <= starts) or st["id"] in recs]
+                    if (in_group(c, st, dmap) and (st["created_at"] or "") <= starts) or st["id"] in recs]
     state = session_state(cfg, c, day)
     order = {"Present": 0, "Late": 1, "Absent": 2, "Waiting": 3}
     rows = []
@@ -2150,21 +2285,24 @@ def class_session(tid, day):
     rows.sort(key=lambda x: (order.get(x["status"], 9), x["time"], x["st"]["name"]))
     cnt = {k: sum(x["status"] == k for x in rows) for k in order}
     return render_template("class_session.html", active="classes", c=c, day=day, rows=rows, cnt=cnt, state=state,
-                           day_label=long_date(date.fromisoformat(day)), group=subject_label(c),
+                           day_label=long_date(date.fromisoformat(day)), group=subject_label(c, _),
                            late_after=class_late_after(cfg, c["start_time"]))
 
 
 @app.route("/timetable")
 def timetable():
     with db() as conn:
-        subjects = conn.execute("SELECT * FROM subjects ORDER BY code").fetchall()
+        sync_majors(conn)
+        subjects = conn.execute(SUBJ_SELECT + "ORDER BY s.code").fetchall()
         slots = conn.execute(TT_SELECT + "WHERE t.active = 1 ORDER BY t.weekday, t.start_time, t.room").fetchall()
-        majors = [r["major"] for r in conn.execute(
-            "SELECT DISTINCT major FROM students WHERE major IS NOT NULL AND major != '' ORDER BY major").fetchall()]
+        departments = conn.execute("SELECT id, name FROM departments ORDER BY name").fetchall()
+        majors = conn.execute("SELECT m.name, d.name AS dept FROM majors m LEFT JOIN departments d "
+                              "ON d.id = m.department_id ORDER BY COALESCE(d.name, '~'), m.name").fetchall()
     days = [{"n": i, "name": WEEKDAYS[i], "slots": [s for s in slots if s["weekday"] == i]} for i in range(7)]
     rooms = sorted({s["room"] for s in slots})
+    labels = {s["id"]: subject_label(s, _) for s in subjects}
     return render_template("timetable.html", active="timetable", subjects=subjects, days=days, majors=majors,
-                           rooms=rooms, weekdays=WEEKDAYS, n_slots=len(slots))
+                           departments=departments, labels=labels, rooms=rooms, weekdays=WEEKDAYS, n_slots=len(slots))
 
 
 @app.route("/subjects/save", methods=["POST"])
@@ -2179,16 +2317,33 @@ def save_subject():
         year = int(f.get("year") or 0) or None
     except ValueError:
         year = None
+    audience = f.get("audience") or "all"
+    dept_id, majors = None, None
+    if audience == "dept":
+        dept_id = int(f.get("department_id") or 0) or None
+        if not dept_id:
+            flash(_("Choose a department."), "error")
+            return redirect(url_for("timetable"))
+    elif audience == "majors":
+        chosen = [m.strip()[:80] for m in f.getlist("majors") if m.strip()]
+        chosen += [m.strip()[:80] for m in (f.get("new_majors") or "").split(",") if m.strip()]
+        if not chosen:
+            flash(_("Choose at least one major."), "error")
+            return redirect(url_for("timetable"))
+        majors = "|".join(dict.fromkeys(chosen))
     vals = (code, name, (f.get("lecturer") or "").strip()[:80] or None,
-            (f.get("lecturer_chat_id") or "").strip()[:40] or None, (f.get("major") or "").strip()[:80] or None, year)
+            (f.get("lecturer_chat_id") or "").strip()[:40] or None, year, dept_id, majors)
     try:
         with db() as conn:
+            for m in (majors or "").split("|"):
+                ensure_major(conn, m)
             if f.get("id"):
-                conn.execute("UPDATE subjects SET code = ?, name = ?, lecturer = ?, lecturer_chat_id = ?, major = ?, "
-                             "year = ? WHERE id = ?", vals + (int(f["id"]),))
+                conn.execute("UPDATE subjects SET code = ?, name = ?, lecturer = ?, lecturer_chat_id = ?, year = ?, "
+                             "department_id = ?, majors = ?, major = NULL WHERE id = ?", vals + (int(f["id"]),))
             else:
-                conn.execute("INSERT INTO subjects (code, name, lecturer, lecturer_chat_id, major, year, created_at) "
-                             "VALUES (?, ?, ?, ?, ?, ?, ?)", vals + (get_cfg().now().isoformat(timespec="seconds"),))
+                conn.execute("INSERT INTO subjects (code, name, lecturer, lecturer_chat_id, year, department_id, "
+                             "majors, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             vals + (get_cfg().now().isoformat(timespec="seconds"),))
     except IntegrityErrors:
         flash(_("Subject code {c} already exists.", c=code), "error")
         return redirect(url_for("timetable"))
@@ -2299,6 +2454,73 @@ def export_classes_csv():
                     "On time" if r["status"] == "Present" else r["status"]])
     return Response("﻿" + out.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=class-attendance_{start}_{end}.csv"})
+
+
+# ----- departments (faculties) and their majors -----
+@app.route("/departments")
+def departments():
+    with db() as conn:
+        sync_majors(conn)
+        depts = conn.execute("SELECT * FROM departments ORDER BY name").fetchall()
+        majors = conn.execute(
+            "SELECT m.id, m.name, m.department_id, (SELECT COUNT(*) FROM students s WHERE LOWER(s.major) = LOWER(m.name)) "
+            "AS students FROM majors m ORDER BY m.name").fetchall()
+    by_dept = {d["id"]: [m for m in majors if m["department_id"] == d["id"]] for d in depts}
+    loose = [m for m in majors if m["department_id"] not in by_dept]
+    return render_template("departments.html", active="departments", depts=depts, by_dept=by_dept,
+                           loose=loose, majors=majors)
+
+
+@app.route("/departments/save", methods=["POST"])
+def save_department():
+    f = request.form
+    name = (f.get("name") or "").strip()[:80]
+    if not name:
+        flash(_("Department name is required."), "error")
+        return redirect(url_for("departments"))
+    chat = (f.get("chat_id") or "").strip()[:40] or None
+    chosen = [m.strip() for m in f.getlist("majors") if m.strip()]
+    chosen += [m.strip()[:80] for m in (f.get("new_majors") or "").split(",") if m.strip()]
+    try:
+        with db() as conn:
+            if (f.get("id") or "").isdigit():
+                did = int(f["id"])
+                conn.execute("UPDATE departments SET name = ?, chat_id = ? WHERE id = ?", (name, chat, did))
+            else:
+                conn.execute("INSERT INTO departments (name, chat_id, created_at) VALUES (?, ?, ?)",
+                             (name, chat, get_cfg().now().isoformat(timespec="seconds")))
+                did = conn.execute("SELECT id FROM departments WHERE name = ?", (name,)).fetchone()["id"]
+            conn.execute("UPDATE majors SET department_id = NULL WHERE department_id = ?", (did,))
+            for m in chosen:
+                ensure_major(conn, m)
+                conn.execute("UPDATE majors SET department_id = ? WHERE LOWER(name) = LOWER(?)", (did, m))
+    except IntegrityErrors:
+        flash(_("Department {d} already exists.", d=name), "error")
+        return redirect(url_for("departments"))
+    flash(_("Department saved."), "ok")
+    return redirect(url_for("departments"))
+
+
+@app.route("/departments/<int:did>/delete", methods=["POST"])
+def delete_department(did):
+    with db() as conn:
+        conn.execute("UPDATE majors SET department_id = NULL WHERE department_id = ?", (did,))
+        conn.execute("UPDATE subjects SET department_id = NULL WHERE department_id = ?", (did,))
+        conn.execute("DELETE FROM departments WHERE id = ?", (did,))
+    flash(_("Department deleted. Its majors and students are kept."), "ok")
+    return redirect(url_for("departments"))
+
+
+@app.route("/majors/<int:mid>/delete", methods=["POST"])
+def delete_major(mid):
+    with db() as conn:
+        m = conn.execute("SELECT name FROM majors WHERE id = ?", (mid,)).fetchone()
+        if m and conn.execute("SELECT 1 FROM students WHERE LOWER(major) = LOWER(?)", (m["name"],)).fetchone():
+            flash(_("{m} still has students. Change their major first.", m=m["name"]), "error")
+        else:
+            conn.execute("DELETE FROM majors WHERE id = ?", (mid,))
+            flash(_("Major removed."), "ok")
+    return redirect(url_for("departments"))
 
 
 # ----- settings -----
@@ -2426,8 +2648,12 @@ def change_password():
 # ---------------------------------------------------------------------------
 # Daily Telegram summary (to the lecturer group)
 # ---------------------------------------------------------------------------
-def build_summary(cfg, day):
-    """HTML message for one day, or None when nobody scanned (no class day) or it's a holiday."""
+EN = lambda text, **kw: text.format(**kw) if kw else text  # noqa: E731  (Telegram messages are English)
+
+
+def build_summary(cfg, day, dept=None):
+    """(HTML message, card) for one day - the whole university, or one department
+    (`dept` = {"id", "name"}). None when nobody scanned (no class day) or it's a holiday."""
     with db() as conn:
         if conn.execute("SELECT 1 FROM holidays WHERE day = ?", (day,)).fetchone():
             return None
@@ -2435,6 +2661,9 @@ def build_summary(cfg, day):
             "SELECT s.name, s.major, s.year, a.check_in, COALESCE(a.status, 'Absent') AS status FROM students s "
             "LEFT JOIN attendance a ON a.student_id = s.id AND a.day = ? "
             "WHERE s.created_at <= ? ORDER BY s.major, s.year, s.name", (day, day + "T99")).fetchall()
+        dmap = dept_map(conn)
+    if dept:
+        rows = [r for r in rows if (dmap.get(mkey(r["major"])) or {}).get("id") == dept["id"]]
     arrived = [r for r in rows if r["status"] != "Absent"]
     if not arrived:
         return None
@@ -2442,7 +2671,7 @@ def build_summary(cfg, day):
     d = date.fromisoformat(day)
     late = [r for r in rows if r["status"] == "Late"]
     absent = [r for r in rows if r["status"] == "Absent"]
-    lines = [f"<b>Daily attendance · {e(cfg['school_name'])}</b>",
+    lines = [f"<b>Daily attendance · {e(dept['name'] if dept else cfg['school_name'])}</b>",
              f"{d:%A}, {d.day} {d:%B %Y}",
              f"Arrived <b>{len(arrived)}/{len(rows)}</b> · On time {len(arrived) - len(late)} · "
              f"Late {len(late)} · Absent {len(absent)}"]
@@ -2451,13 +2680,13 @@ def build_summary(cfg, day):
                           "SUM(CASE WHEN status != 'Absent' THEN 1 ELSE 0 END) AS came "
                           "FROM class_attendance ca JOIN class_closed cc ON cc.timetable_id = ca.timetable_id "
                           "AND cc.day = ca.day WHERE ca.day = ?", (day,)).fetchone()
-    if cl and cl["n"]:
+    if cl and cl["n"] and not dept:
         lines.append(f"Classes so far: {cl['n']} · attendance {round(100 * (cl['came'] or 0) / cl['seats'])}%")
     lines.append("")
     groups = {}
     for r in rows:
-        key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
-        groups.setdefault(key, (study_label(r) if (r["major"] or r["year"]) else "No major set", []))[1].append(r)
+        groups.setdefault(group_key(r["major"], r["year"], dmap),
+                          (group_label(r["major"], r["year"], {} if dept else dmap, EN), []))[1].append(r)
 
     def names(rs, with_time=False):
         out = [e(x["name"]) + (f" ({x['check_in'][:5]})" if with_time and x["check_in"] else "") for x in rs[:15]]
@@ -2474,7 +2703,25 @@ def build_summary(cfg, day):
         if g_late:
             lines.append(f"   Late: {names(g_late, True)}")
     text = "\n".join(lines)
-    return text if len(text) < 4000 else text[:3990] + "…"
+    text = text if len(text) < 4000 else text[:3990] + "…"
+    card = ("ontime" if not absent and not late else "info", f"Daily attendance · {dept['name']}" if dept
+            else "Daily attendance", f"{d:%A}, {d.day} {d:%B %Y}",
+            f"{len(arrived)}/{len(rows)}", f"On time {len(arrived) - len(late)}  ·  Late {len(late)}  ·  Absent {len(absent)}",
+            "Summary", "Daily summary")
+    return text, card
+
+
+def send_summary_photo(cfg, token, chat, text, card):
+    """Image card with the summary as its caption. Captions max 1024 chars, so a
+    long summary goes as the image with the first lines, then the full text."""
+    png = card_png(card[0], cfg, *card[1:])
+    if png:
+        short = len(text) <= 1024
+        caption = text if short else "\n".join(text.split("\n")[:3])
+        r = telegram_post_photo(token, chat, png, caption, timeout=8)
+        if r.ok:
+            return telegram_post(token, chat, text, timeout=8) if not short else r
+    return telegram_post(token, chat, text, timeout=8)
 
 
 def send_daily_summary(force=False):
@@ -2494,16 +2741,36 @@ def send_daily_summary(force=False):
             if cfg.get("summary_sent_day") == day:
                 return "already sent"
         token, chat = cfg.get("telegram_bot_token", "").strip(), cfg.get("telegram_chat_id", "").strip()
-        if not token or not chat:
+        depts = conn.execute("SELECT id, name, chat_id FROM departments WHERE chat_id IS NOT NULL AND chat_id != '' "
+                             "ORDER BY name").fetchall()
+        if not token or not (chat or depts):
             return "telegram not set up"
-        text = build_summary(cfg, day)
-        if text is None:
+        built = build_summary(cfg, day)
+        if built is None:
             if not force:
                 save_settings(conn, {"summary_sent_day": day})  # no class today: don't check again
             return "no class"
-        r = telegram_post(token, chat, text, timeout=8)
-        if not r.ok:
-            return f"telegram error {r.status_code}"
+        sent, errors = 0, []
+
+        def push(chat_id, part):
+            nonlocal sent
+            try:
+                r = send_summary_photo(cfg, token, chat_id, *part)
+                if r.ok:
+                    sent += 1
+                else:
+                    errors.append(r.status_code)
+            except Exception as ex:
+                errors.append(str(ex))
+
+        if chat:  # the whole university to the main channel
+            push(chat, built)
+        for dp in depts:  # each department's own part to its own group
+            part = build_summary(cfg, day, dept=dp)
+            if part:
+                push(dp["chat_id"].strip(), part)
+        if not sent:
+            return f"telegram error {errors[0] if errors else ''}".strip()
         save_settings(conn, {"summary_sent_day": day})
         return "sent"
 

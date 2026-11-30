@@ -301,7 +301,9 @@ class AttendanceTest(unittest.TestCase):
             ok, status_code = True, 200
         orig = appmod.telegram_post
         orig_one = appmod._telegram_send_one
+        orig_photo = appmod.telegram_post_photo
         appmod.telegram_post = lambda token, chat, text, timeout=10: sent.append((chat, text)) or R()
+        appmod.telegram_post_photo = lambda token, chat, png, caption, timeout=10: sent.append((chat, caption, png)) or R()
         appmod._telegram_send_one = lambda *a, **k: None    # scan notifications: don't touch the network
         try:
             self.login()
@@ -312,7 +314,9 @@ class AttendanceTest(unittest.TestCase):
             self.scan("A9A9A9A9")
             r = appmod.app.test_client().post("/api/daily-summary")   # public, like the Vercel schedule
             self.assertEqual(r.data.decode().strip(), "sent")
-            chat, text = sent[-1]
+            self.assertEqual(len(sent), 1)                           # one message: image + caption
+            chat, text, png = sent[-1]
+            self.assertEqual(png[:4], b"\x89PNG")
             self.assertEqual(chat, "-100staff")
             self.assertIn("Music, Year 1", text)
             self.assertIn("Absent: Summary Away", text)
@@ -326,6 +330,7 @@ class AttendanceTest(unittest.TestCase):
             self.assertIn("Summary sent", r.data.decode())
         finally:
             appmod.telegram_post = orig
+            appmod.telegram_post_photo = orig_photo
             appmod._telegram_send_one = orig_one
             set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
 
@@ -429,26 +434,33 @@ class AttendanceTest(unittest.TestCase):
         self.assertIn("សូមស្កេនកាតរបស់អ្នក", self.c.get("/display").data.decode())
         self.c.set_cookie("lang", "en")
 
-    def test_telegram_image_cards(self):
+    def test_telegram_scan_messages(self):
+        """Scans are short text (no images). The student gets check-in/out; the
+        lecturer group only gets unknown cards (it gets summaries separately)."""
         sent = []
         orig = appmod._telegram_send_one
         appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
         try:
             self.login()
             self.c.post("/students/save", data={"uid": "CA4DCA4D", "name": "ស្រីនាង Card Test", "student_code": "CT1",
-                                                 "major": "Design", "year": "1"})
+                                                 "major": "Design", "year": "1", "chat_id": "4242"})
             set_settings(telegram_bot_token="T", telegram_chat_id="-100staff")
             self.scan("CA4DCA4D")
             self.scan("0BADCA4D")                              # unknown card
             import time as _t; _t.sleep(0.5)
-            checkin = next(x for x in sent if "Card Test" in x[1])
-            unknown = next(x for x in sent if "Unknown card" in x[1])
-            for _chat, text, photo in (checkin, unknown):
-                self.assertTrue(photo and photo[:8] == b"\x89PNG\r\n\x1a\n", "card should be a PNG")
+            checkin = [x for x in sent if "Card Test" in x[1]]
+            unknown = [x for x in sent if "Unknown card" in x[1]]
+            self.assertEqual([x[0] for x in checkin], ["4242"])        # student only, not the group
+            self.assertEqual([x[0] for x in unknown], ["-100staff"])
+            for _chat, text, photo in checkin + unknown:
+                self.assertIsNone(photo)                               # text, no image
                 self.assertFalse(any(ch in text for ch in "✅👤🎓🕒🚫"))
+            # the card renderer still works (used for the summaries)
             from PIL import Image
             import io as _io
-            self.assertEqual(Image.open(_io.BytesIO(checkin[2])).size, (1000, 460))
+            png = appmod.card_png("info", appmod.Settings(appmod.DEFAULTS), "Daily attendance", "Monday", "5/6",
+                                  "On time 4", "Summary", "Daily summary")
+            self.assertEqual(Image.open(_io.BytesIO(png)).size, (1000, 460))
         finally:
             appmod._telegram_send_one = orig
             set_settings(telegram_bot_token="", telegram_chat_id="")
@@ -475,7 +487,7 @@ class AttendanceTest(unittest.TestCase):
             for uid, (name, chat) in people.items():
                 self.c.post("/students/save", data={"uid": uid, "name": name, "major": "Data Science" if "DS" in name else "Law",
                                                      "year": "3", "chat_id": chat})
-            r = self.c.post("/subjects/save", data={"code": "ds 301", "name": "Machine Learning", "major": "data science",
+            r = self.c.post("/subjects/save", data={"code": "ds 301", "name": "Machine Learning", "audience": "majors", "majors": "data science",
                                                     "year": "3", "lecturer": "Mr. Dara", "lecturer_chat_id": "-100lect"})
             self.assertEqual(r.status_code, 302)
             with appmod.db() as conn:
@@ -516,7 +528,7 @@ class AttendanceTest(unittest.TestCase):
             self.assertTrue(self.scan("DA0001A1").data.decode().startswith("IN|Hi Anna DS|IN "))
             import time as _t; _t.sleep(0.3)
             anna = [x for x in sent if x[0] == "111" and "Class" in x[1]]
-            self.assertTrue(anna and anna[0][2][:4] == b"\x89PNG", "student gets a class card")
+            self.assertTrue(anna and anna[0][2] is None, "student gets a short text message")
             self.assertFalse(any(x[0] in ("-100staff", "-100lect") and "Class ·" in x[1] for x in sent))
 
             # live page before the class ends: Chan is "not yet", not absent
@@ -535,12 +547,14 @@ class AttendanceTest(unittest.TestCase):
             lect = [x for x in sent if x[0] == "-100lect"]
             self.assertEqual(len(lect), 1)
             self.assertIn("Came <b>2/3</b>", lect[0][1])
+            self.assertEqual(lect[0][2][:4], b"\x89PNG")             # the summary is an image card
             self.assertIn("Absent: Chan DS", lect[0][1])
             self.assertIn("Late: Bora DS (07:45)", lect[0][1])
             # Chan: 2 of 3 = 67% < 80% -> warned once; Bora was late (attended) -> no warning
             warn = [x for x in sent if "Attendance warning" in x[1]]
             self.assertEqual([x[0] for x in warn], ["333"])
             self.assertIn("2 of 3", warn[0][1])
+            self.assertIsNone(warn[0][2])
             self.assertFalse(any(x[0] == "-100staff" for x in sent))
 
             pub = appmod.app.test_client()
@@ -576,6 +590,102 @@ class AttendanceTest(unittest.TestCase):
             with appmod.db() as conn:
                 conn.execute("DELETE FROM subjects WHERE code = 'DS301'")
                 conn.execute("DELETE FROM students WHERE uid IN ('DA0001A1','DB0002B2','DC0003C3','DD0004D4')")
+
+    def test_departments(self):
+        """IT department = Software Engineering + Network Engineering. A subject for
+        the whole department, one for chosen majors, department Telegram chat."""
+        from datetime import date as _d, datetime as _dt, timedelta as _td
+        sent, photos = [], []
+        orig_send, orig_now, orig_photo, orig_post = (appmod._telegram_send_one, appmod.Settings.now,
+                                                      appmod.telegram_post_photo, appmod.telegram_post)
+
+        class R:
+            ok, status_code = True, 200
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
+        appmod.telegram_post_photo = lambda token, chat, png, caption, timeout=10: photos.append((chat, caption)) or R()
+        appmod.telegram_post = lambda token, chat, text, timeout=10: photos.append((chat, text)) or R()
+        tz = appmod.ZoneInfo("Asia/Phnom_Penh")
+        day = _d(2026, 11, 30) - _td(days=_d(2026, 11, 30).weekday()) + _td(days=2)   # a Wednesday
+        clock = {"now": _dt.combine(day, _dt.min.time(), tz).replace(hour=7)}
+        appmod.Settings.now = lambda self: clock["now"]
+        uids = {"5E000001": ("Sok SE", "Software Engineering"), "4E000002": ("Nita NE", "Network Engineering"),
+                "B1000003": ("Bopha Biz", "Banking")}
+        try:
+            self.login()
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100main", summary_sent_day="")
+            for uid, (name, major) in uids.items():
+                self.c.post("/students/save", data={"uid": uid, "name": name, "major": major, "year": "1"})
+            with appmod.db() as conn:
+                conn.execute("UPDATE students SET created_at = '2020-01-01T00:00:00' WHERE uid IN ('5E000001','4E000002','B1000003')")
+            r = self.c.post("/departments/save", data={"name": "IT", "chat_id": "-100it",
+                                                       "new_majors": "software engineering, Network Engineering"})
+            self.assertEqual(r.status_code, 302)
+            with appmod.db() as conn:
+                it = conn.execute("SELECT id FROM departments WHERE name = 'IT'").fetchone()["id"]
+                self.assertEqual(appmod.dept_map(conn)["software engineering"]["name"], "IT")
+            self.c.post("/subjects/save", data={"code": "IT101", "name": "Programming Fundamentals", "year": "1",
+                                                "audience": "dept", "department_id": it})
+            self.c.post("/subjects/save", data={"code": "NE101", "name": "Routing Basics", "year": "1",
+                                                "audience": "majors", "majors": "Network Engineering"})
+            with appmod.db() as conn:
+                ids = {r["code"]: r["id"] for r in conn.execute("SELECT id, code FROM subjects WHERE code IN ('IT101','NE101')").fetchall()}
+            self.c.post("/timetable/save", data={"subject_id": ids["IT101"], "weekday": day.weekday(), "start_time": "07:30",
+                                                 "end_time": "09:00", "room": "IT1"})
+            self.c.post("/timetable/save", data={"subject_id": ids["NE101"], "weekday": day.weekday(), "start_time": "07:30",
+                                                 "end_time": "09:00", "room": "NE1"})
+            with appmod.db() as conn:
+                conn.execute("UPDATE timetable SET created_at = '2020-01-01T00:00:00' WHERE subject_id IN (?, ?)",
+                             (ids["IT101"], ids["NE101"]))
+
+            def tap(uid, room):
+                return self.c.post("/api/scan", data={"uid": uid, "device": "t", "room": room},
+                                   headers=self.key).data.decode().strip().split("|")
+            clock["now"] = clock["now"].replace(hour=7, minute=25)
+            self.assertEqual(tap("5E000001", "IT1")[0], "IN")          # IT student, IT-wide subject
+            self.assertEqual(tap("B1000003", "IT1")[2], "Not your class")
+            self.assertEqual(tap("5E000001", "NE1")[2], "Not your class")  # NE only
+            self.assertEqual(tap("4E000002", "NE1")[0], "IN")
+            self.scan("5E000001"); self.scan("B1000003")             # gate check-ins for the daily summary
+
+            r = self.c.get(f"/classes?date={day}")
+            self.assertIn("All of IT, Year 1", r.data.decode())
+            self.assertIn("Network Engineering, Year 1", r.data.decode())
+            self.assertIn(b"IT \xc2\xb7 Software Engineering", self.c.get(f"/history?date={day}").data)  # grouped by department
+            self.assertEqual(self.c.get("/departments").status_code, 200)
+
+            sent.clear()
+            clock["now"] = clock["now"].replace(hour=9, minute=5)
+            appmod.close_due_sessions()
+            import time as _t; _t.sleep(0.3)
+            summaries = [x for x in sent if "Class summary" in x[1]]
+            self.assertEqual(sorted(x[0] for x in summaries), ["-100it", "-100it"])   # department chat, not main
+            it101 = next(x for x in summaries if "IT101" in x[1])
+            self.assertIn("Came <b>1/2</b>", it101[1])                # Sok came, Nita absent; Banking not counted
+
+            photos.clear()
+            self.assertEqual(appmod.send_daily_summary(force=True), "sent")
+            chats = [c for c, _x in photos]
+            self.assertIn("-100main", chats)
+            self.assertIn("-100it", chats)
+            it_text = next(x for c, x in photos if c == "-100it")
+            self.assertIn("Daily attendance · IT", it_text)
+            self.assertNotIn("Bopha", it_text)                          # Banking isn't in IT
+            main_text = next(x for c, x in photos if c == "-100main")
+            self.assertIn("Banking, Year 1", main_text)                 # main channel: everyone
+
+            # deleting the department keeps majors and students
+            self.c.post(f"/departments/{it}/delete")
+            with appmod.db() as conn:
+                self.assertEqual(appmod.dept_map(conn), {})
+                self.assertIsNotNone(conn.execute("SELECT 1 FROM majors WHERE name = 'Network Engineering'").fetchone())
+        finally:
+            appmod._telegram_send_one, appmod.Settings.now = orig_send, orig_now
+            appmod.telegram_post_photo, appmod.telegram_post = orig_photo, orig_post
+            set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM subjects WHERE code IN ('IT101', 'NE101')")
+                conn.execute("DELETE FROM students WHERE uid IN ('5E000001','4E000002','B1000003')")
+                conn.execute("DELETE FROM departments")
 
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")

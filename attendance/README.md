@@ -101,11 +101,20 @@ Every pin is a `#define` at the top of each `.ino`. Change them there.
 5. On the dashboard open **Settings → Telegram**, paste the bot token and the chat ID, click **Save**, then
    **Send test message**.
 
-Each scan is sent as an **image card** with the school logo: green for on time, amber for late, blue for check-out,
-red for an unknown card (lecturer group only). The card shows the name (Khmer works), student ID, major and year,
-the time and the date; a short text caption under it keeps the message searchable. If Telegram rejects the photo,
-the same text is sent on its own. Cards are drawn on the server with Pillow and the bundled Kantumruy Pro font
-(`server/static/fonts`, SIL Open Font License).
+Who gets what:
+
+| Message | Lecturer group / channel | Student (own chat ID) |
+|---|---|---|
+| Gate check-in / check-out | — | short text |
+| Classroom tap | — | short text |
+| Unknown card | short text | — |
+| Class summary (after each class) | **image card** + names (or the subject's lecturer chat) | — |
+| Daily summary | **image card** + per-class details | — |
+| Below the minimum in a subject | — | short text warning |
+
+Only the summaries are images, so the chats don't fill up with pictures. Cards are drawn on the server with Pillow
+and the bundled Kantumruy Pro font (`server/static/fonts`, SIL Open Font License). If Telegram rejects an image,
+the same text is sent on its own.
 
 **Bot and channel picture.** Use `server/static/telegram-avatar.png` (also at `https://<your-site>/static/telegram-avatar.png`):
 - Bot: @BotFather → `/setuserpic` → choose your bot → send the image as a photo.
@@ -290,13 +299,26 @@ Days when nobody scanned (weekends, holidays) are skipped. **Send summary now** 
 After 5 wrong passwords for one username within 15 minutes, that username is locked for 5 minutes (30 wrong attempts
 from one IP address locks that address). The lock is stored in the database, so it works on Vercel too.
 
+## Departments (faculties)
+
+Majors can be grouped into departments, e.g. **IT**: Software Engineering, Network Engineering, Information
+Technology. Open **Departments → Add department**, give it a name, tick its majors (or type new ones), and
+optionally a Telegram chat ID for that department. A student only needs a major; the department follows from it.
+
+- **Subjects** (Timetable) are for a **whole department** (e.g. *Database Systems: all of IT, Year 2*), for
+  **chosen majors** (e.g. *Routing and Switching: Network Engineering, Year 2*), or for everyone.
+- Today, History and the daily summary group students as *IT · Software Engineering, Year 2*.
+- **Telegram:** a department with a chat ID gets its own daily summary (only its students) and the class
+  summaries of its subjects. The main channel still gets the whole university's daily summary.
+  Class summaries go to the lecturer's chat if set, else the department chat, else the main channel.
+
 ## Class attendance (a reader in each classroom)
 
 The gate reader records when a student arrives at and leaves the campus. Class attendance is separate: it records
 which **classes** each student attends.
 
-1. **Timetable → Add subject**: code, name, which major and year take it (empty = all), lecturer, and optionally the
-   lecturer's Telegram chat ID.
+1. **Timetable → Add subject**: code, name, who takes it (a whole department, chosen majors, or everyone) and the
+   year, lecturer, and optionally the lecturer's Telegram chat ID.
 2. **Timetable → Add class**: subject, day of the week, start and end time, and room (e.g. `R201`). It repeats every
    week. Two classes can't be in the same room at the same time.
 3. In each classroom ESP32, set `ROOM` to that room name (`const char *ROOM = "R201";`). Leave the gate reader's
@@ -314,7 +336,7 @@ When a student taps in a classroom:
 
 When a class ends, every student in its group who didn't tap is marked **Absent**. The lecturer then gets one
 Telegram card with the result and the absent and late names (the main group gets it if the subject has no
-lecturer chat ID). Students with a chat ID get a card for each class tap, and a **warning** when their rate in a
+lecturer chat ID). Students with a chat ID get a short message for each class tap, and a **warning** when their rate in a
 subject drops below the minimum (80% by default, checked once they have had 3 classes in it).
 
 - **Classes** (menu) shows the day's sessions live: on time, late and absent counts, and who is below the minimum.

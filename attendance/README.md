@@ -231,6 +231,29 @@ appears for every day, and missing days are marked Absent.
 
 ---
 
+## Import students from Excel
+
+**Students → Import** accepts an `.xlsx` file or a UTF-8 `.csv` file (comma, semicolon or tab), one row per student.
+Columns: **Card UID** and **Name** (required), plus Student ID, Major, Year (1–6) and Telegram chat ID. Headers are
+matched loosely (`UID`, `Full name`, `ជំនាញ`, etc. work). Click **Download template** for a ready file. A row whose
+card UID already exists updates that student. Rows with errors are skipped and listed after the import.
+
+## Daily Telegram summary
+
+Once a day, after the time set in **Settings → Telegram → Daily summary** (default 09:00), the lecturer group gets one
+message: arrived / on time / late / absent, then each major and year with the names of absent and late students.
+Days when nobody scanned (weekends, holidays) are skipped. **Send summary now** sends it immediately.
+
+- **On Vercel:** `vercel.json` has a schedule that calls `/api/daily-summary` every hour. The endpoint sends at most
+  once per day and only after the configured time, so it is safe to be public. (Optionally set a `CRON_SECRET`
+  environment variable to require `Authorization: Bearer <secret>`.)
+- **Locally:** `python app.py` checks once a minute in the background.
+
+## Login protection
+
+After 5 wrong passwords for one username within 15 minutes, that username is locked for 5 minutes (30 wrong attempts
+from one IP address locks that address). The lock is stored in the database, so it works on Vercel too.
+
 ## Language and dark mode
 
 The header has a **ខ្មែរ / EN** switch and a sun/moon button. The language is remembered per browser (cookie), and the

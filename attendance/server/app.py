@@ -381,8 +381,8 @@ KM = {
     "Loading…": "កំពុងផ្ទុក…", "Try a card": "សាកល្បងកាត",
     "Card UID, without a reader": "លេខ UID កាត (មិនចាំបាច់ម៉ាស៊ីនអាន)", "Scan": "ស្កេន",
     "Reader would show:": "អេក្រង់ម៉ាស៊ីននឹងបង្ហាញ៖",
-    "Messages go to the lecturer group, and to students who have a chat ID.":
-        "សារត្រូវផ្ញើទៅក្រុមសាស្ត្រាចារ្យ និងទៅនិស្សិតដែលមាន Chat ID។",
+    "Students get their own messages. The lecturer group gets unknown cards and the summaries.":
+        "និស្សិតទទួលបានសាររបស់ខ្លួន។ ក្រុមសាស្ត្រាចារ្យទទួលបានតែកាតមិនស្គាល់ និងសេចក្ដីសង្ខេប។",
     "Not set up yet. Add the bot token and chat ID in": "មិនទាន់រៀបចំនៅឡើយ។ បញ្ចូល Bot token និង Chat ID នៅក្នុង",
     "Send test message": "ផ្ញើសារសាកល្បង", "In": "ចូល", "Out": "ចេញ", "Again": "ម្តងទៀត",
     "Denied": "បដិសេធ", "Unknown card": "កាតមិនស្គាល់", "Register": "ចុះឈ្មោះ",
@@ -867,8 +867,9 @@ def process_scan(raw_uid, source="unknown", at=None):
         text, chat, card = notify
         if at:
             text += "\n<i>Saved offline by the reader, sent later</i>"
-        photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
-        telegram_notify(cfg, text, chat, photo=photo)
+        # Scans are short text messages (images only for summaries). The student
+        # gets their own check-in/out; the lecturer group only hears about unknown cards.
+        telegram_notify(cfg, text, chat, staff=card[0] == "unknown")
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -985,8 +986,7 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
         if at:
             text += "\n<i>Saved offline by the reader, sent later</i>"
         if chat or staff:
-            photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
-            telegram_notify(cfg, text, chat, staff=staff, photo=photo)
+            telegram_notify(cfg, text, chat, staff=staff)  # text only: images are for summaries
     print(f"[class] {hms} {room:<6} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -1056,7 +1056,7 @@ def close_due_sessions():
                     if pct < min_pct and (held - 1 < WARN_MIN_HELD or prev >= min_pct):
                         outbox.append(class_warning_msg(cfg, c, st, att, held, min_pct))
     for text, chat, staff, card in outbox:
-        photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
+        photo = card_png(card[0], cfg, *card[1:]) if card and cfg.get("telegram_bot_token") else None
         telegram_notify(cfg, text, chat, staff=staff, photo=photo)
     return len(outbox)
 
@@ -1093,9 +1093,7 @@ def class_warning_msg(cfg, c, st, att, held, min_pct):
     text = (f"<b>Attendance warning · {e(c['code'])} {e(c['subject'])}</b>\n"
             f"{e(st['name'])}: you attended {att} of {held} classes ({pct}%).\n"
             f"The minimum is {min_pct}%. Please talk to your lecturer.")
-    card = ("unknown", st["name"], f"{c['code']}  ·  {c['subject']}", f"{pct}%",
-            f"Attended {att} of {held} classes  ·  minimum {min_pct}%", "Below minimum", "Attendance warning")
-    return text, st["chat_id"], False, card
+    return text, st["chat_id"], False, None  # text only
 
 
 _close_at = 0.0
@@ -1599,10 +1597,7 @@ def test_telegram():
         now = cfg.now()
         caption = (f"<b>Test message</b>\nThe attendance bot is connected.\n"
                    f"{now:%Y-%m-%d %H:%M} · {html.escape(cfg['school_name'])}")
-        png = card_png("info", cfg, "Telegram is connected", "Check-in and check-out messages will look like this",
-                       now.strftime("%H:%M"), english_date(now.date().isoformat()), "Test", "Test message")
-        r = (telegram_post_photo(token, chat_id, png, caption) if png
-             else telegram_post(token, chat_id, caption))
+        r = telegram_post(token, chat_id, caption)
         if r.ok:
             flash(_("Test message sent ✔"), "ok")
         else:
@@ -2474,7 +2469,24 @@ def build_summary(cfg, day):
         if g_late:
             lines.append(f"   Late: {names(g_late, True)}")
     text = "\n".join(lines)
-    return text if len(text) < 4000 else text[:3990] + "…"
+    text = text if len(text) < 4000 else text[:3990] + "…"
+    card = ("ontime" if not absent and not late else "info", "Daily attendance", f"{d:%A}, {d.day} {d:%B %Y}",
+            f"{len(arrived)}/{len(rows)}", f"On time {len(arrived) - len(late)}  ·  Late {len(late)}  ·  Absent {len(absent)}",
+            "Summary", "Daily summary")
+    return text, card
+
+
+def send_summary_photo(cfg, token, chat, text, card):
+    """Image card with the summary as its caption. Captions max 1024 chars, so a
+    long summary goes as the image with the first lines, then the full text."""
+    png = card_png(card[0], cfg, *card[1:])
+    if png:
+        short = len(text) <= 1024
+        caption = text if short else "\n".join(text.split("\n")[:3])
+        r = telegram_post_photo(token, chat, png, caption, timeout=8)
+        if r.ok:
+            return telegram_post(token, chat, text, timeout=8) if not short else r
+    return telegram_post(token, chat, text, timeout=8)
 
 
 def send_daily_summary(force=False):
@@ -2496,12 +2508,13 @@ def send_daily_summary(force=False):
         token, chat = cfg.get("telegram_bot_token", "").strip(), cfg.get("telegram_chat_id", "").strip()
         if not token or not chat:
             return "telegram not set up"
-        text = build_summary(cfg, day)
-        if text is None:
+        built = build_summary(cfg, day)
+        if built is None:
             if not force:
                 save_settings(conn, {"summary_sent_day": day})  # no class today: don't check again
             return "no class"
-        r = telegram_post(token, chat, text, timeout=8)
+        text, card = built
+        r = send_summary_photo(cfg, token, chat, text, card)
         if not r.ok:
             return f"telegram error {r.status_code}"
         save_settings(conn, {"summary_sent_day": day})

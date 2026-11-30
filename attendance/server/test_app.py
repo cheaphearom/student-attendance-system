@@ -301,7 +301,9 @@ class AttendanceTest(unittest.TestCase):
             ok, status_code = True, 200
         orig = appmod.telegram_post
         orig_one = appmod._telegram_send_one
+        orig_photo = appmod.telegram_post_photo
         appmod.telegram_post = lambda token, chat, text, timeout=10: sent.append((chat, text)) or R()
+        appmod.telegram_post_photo = lambda token, chat, png, caption, timeout=10: sent.append((chat, caption, png)) or R()
         appmod._telegram_send_one = lambda *a, **k: None    # scan notifications: don't touch the network
         try:
             self.login()
@@ -312,7 +314,9 @@ class AttendanceTest(unittest.TestCase):
             self.scan("A9A9A9A9")
             r = appmod.app.test_client().post("/api/daily-summary")   # public, like the Vercel schedule
             self.assertEqual(r.data.decode().strip(), "sent")
-            chat, text = sent[-1]
+            self.assertEqual(len(sent), 1)                           # one message: image + caption
+            chat, text, png = sent[-1]
+            self.assertEqual(png[:4], b"\x89PNG")
             self.assertEqual(chat, "-100staff")
             self.assertIn("Music, Year 1", text)
             self.assertIn("Absent: Summary Away", text)
@@ -326,6 +330,7 @@ class AttendanceTest(unittest.TestCase):
             self.assertIn("Summary sent", r.data.decode())
         finally:
             appmod.telegram_post = orig
+            appmod.telegram_post_photo = orig_photo
             appmod._telegram_send_one = orig_one
             set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
 
@@ -429,26 +434,33 @@ class AttendanceTest(unittest.TestCase):
         self.assertIn("សូមស្កេនកាតរបស់អ្នក", self.c.get("/display").data.decode())
         self.c.set_cookie("lang", "en")
 
-    def test_telegram_image_cards(self):
+    def test_telegram_scan_messages(self):
+        """Scans are short text (no images). The student gets check-in/out; the
+        lecturer group only gets unknown cards (it gets summaries separately)."""
         sent = []
         orig = appmod._telegram_send_one
         appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
         try:
             self.login()
             self.c.post("/students/save", data={"uid": "CA4DCA4D", "name": "ស្រីនាង Card Test", "student_code": "CT1",
-                                                 "major": "Design", "year": "1"})
+                                                 "major": "Design", "year": "1", "chat_id": "4242"})
             set_settings(telegram_bot_token="T", telegram_chat_id="-100staff")
             self.scan("CA4DCA4D")
             self.scan("0BADCA4D")                              # unknown card
             import time as _t; _t.sleep(0.5)
-            checkin = next(x for x in sent if "Card Test" in x[1])
-            unknown = next(x for x in sent if "Unknown card" in x[1])
-            for _chat, text, photo in (checkin, unknown):
-                self.assertTrue(photo and photo[:8] == b"\x89PNG\r\n\x1a\n", "card should be a PNG")
+            checkin = [x for x in sent if "Card Test" in x[1]]
+            unknown = [x for x in sent if "Unknown card" in x[1]]
+            self.assertEqual([x[0] for x in checkin], ["4242"])        # student only, not the group
+            self.assertEqual([x[0] for x in unknown], ["-100staff"])
+            for _chat, text, photo in checkin + unknown:
+                self.assertIsNone(photo)                               # text, no image
                 self.assertFalse(any(ch in text for ch in "✅👤🎓🕒🚫"))
+            # the card renderer still works (used for the summaries)
             from PIL import Image
             import io as _io
-            self.assertEqual(Image.open(_io.BytesIO(checkin[2])).size, (1000, 460))
+            png = appmod.card_png("info", appmod.Settings(appmod.DEFAULTS), "Daily attendance", "Monday", "5/6",
+                                  "On time 4", "Summary", "Daily summary")
+            self.assertEqual(Image.open(_io.BytesIO(png)).size, (1000, 460))
         finally:
             appmod._telegram_send_one = orig
             set_settings(telegram_bot_token="", telegram_chat_id="")
@@ -516,7 +528,7 @@ class AttendanceTest(unittest.TestCase):
             self.assertTrue(self.scan("DA0001A1").data.decode().startswith("IN|Hi Anna DS|IN "))
             import time as _t; _t.sleep(0.3)
             anna = [x for x in sent if x[0] == "111" and "Class" in x[1]]
-            self.assertTrue(anna and anna[0][2][:4] == b"\x89PNG", "student gets a class card")
+            self.assertTrue(anna and anna[0][2] is None, "student gets a short text message")
             self.assertFalse(any(x[0] in ("-100staff", "-100lect") and "Class ·" in x[1] for x in sent))
 
             # live page before the class ends: Chan is "not yet", not absent
@@ -535,12 +547,14 @@ class AttendanceTest(unittest.TestCase):
             lect = [x for x in sent if x[0] == "-100lect"]
             self.assertEqual(len(lect), 1)
             self.assertIn("Came <b>2/3</b>", lect[0][1])
+            self.assertEqual(lect[0][2][:4], b"\x89PNG")             # the summary is an image card
             self.assertIn("Absent: Chan DS", lect[0][1])
             self.assertIn("Late: Bora DS (07:45)", lect[0][1])
             # Chan: 2 of 3 = 67% < 80% -> warned once; Bora was late (attended) -> no warning
             warn = [x for x in sent if "Attendance warning" in x[1]]
             self.assertEqual([x[0] for x in warn], ["333"])
             self.assertIn("2 of 3", warn[0][1])
+            self.assertIsNone(warn[0][2])
             self.assertFalse(any(x[0] == "-100staff" for x in sent))
 
             pub = appmod.app.test_client()

@@ -101,11 +101,20 @@ Every pin is a `#define` at the top of each `.ino`. Change them there.
 5. On the dashboard open **Settings → Telegram**, paste the bot token and the chat ID, click **Save**, then
    **Send test message**.
 
-Each scan is sent as an **image card** with the school logo: green for on time, amber for late, blue for check-out,
-red for an unknown card (lecturer group only). The card shows the name (Khmer works), student ID, major and year,
-the time and the date; a short text caption under it keeps the message searchable. If Telegram rejects the photo,
-the same text is sent on its own. Cards are drawn on the server with Pillow and the bundled Kantumruy Pro font
-(`server/static/fonts`, SIL Open Font License).
+Who gets what:
+
+| Message | Lecturer group / channel | Student (own chat ID) |
+|---|---|---|
+| Gate check-in / check-out | — | short text |
+| Classroom tap | — | short text |
+| Unknown card | short text | — |
+| Class summary (after each class) | **image card** + names (or the subject's lecturer chat) | — |
+| Daily summary | **image card** + per-class details | — |
+| Below the minimum in a subject | — | short text warning |
+
+Only the summaries are images, so the chats don't fill up with pictures. Cards are drawn on the server with Pillow
+and the bundled Kantumruy Pro font (`server/static/fonts`, SIL Open Font License). If Telegram rejects an image,
+the same text is sent on its own.
 
 **Bot and channel picture.** Use `server/static/telegram-avatar.png` (also at `https://<your-site>/static/telegram-avatar.png`):
 - Bot: @BotFather → `/setuserpic` → choose your bot → send the image as a photo.
@@ -314,7 +323,7 @@ When a student taps in a classroom:
 
 When a class ends, every student in its group who didn't tap is marked **Absent**. The lecturer then gets one
 Telegram card with the result and the absent and late names (the main group gets it if the subject has no
-lecturer chat ID). Students with a chat ID get a card for each class tap, and a **warning** when their rate in a
+lecturer chat ID). Students with a chat ID get a short message for each class tap, and a **warning** when their rate in a
 subject drops below the minimum (80% by default, checked once they have had 3 classes in it).
 
 - **Classes** (menu) shows the day's sessions live: on time, late and absent counts, and who is below the minimum.

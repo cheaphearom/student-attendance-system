@@ -9,6 +9,7 @@ the device key, waits for the "RESULT|line1|line2" reply, and shows what the
     python device_sim.py --url http://localhost:5000 --key YOUR_DEVICE_KEY
     python device_sim.py --url https://your-app.vercel.app --key YOUR_DEVICE_KEY
     python device_sim.py --url ... --key ... --tap 31C1BA75 --tap E3D2C1B0   (no prompt)
+    python device_sim.py --url ... --key ... --room R201                     (classroom reader)
 
 The device key is on the dashboard: Settings -> Device key.
 Interactive mode: type a card UID and press Enter to "tap" it. Enter on an
@@ -34,7 +35,7 @@ def lcd(line1, line2):
     print("    +----------------+")
 
 
-def tap(session, url, uid, device, timeout):
+def tap(session, url, uid, device, timeout, room=""):
     uid = re.sub(r"[^0-9A-Fa-f]", "", uid).upper()
     if not uid:
         print("  (not a card UID - use hex digits, e.g. 31C1BA75)")
@@ -43,7 +44,10 @@ def tap(session, url, uid, device, timeout):
     lcd("Card read", uid)
     t0 = time.monotonic()
     try:
-        r = session.post(url, data={"uid": uid, "device": device}, timeout=timeout)
+        data = {"uid": uid, "device": device}
+        if room:
+            data["room"] = room
+        r = session.post(url, data=data, timeout=timeout)
         ms = (time.monotonic() - t0) * 1000
         line = (r.text.strip().splitlines() or [""])[0]
         print(f"  server: HTTP {r.status_code} in {ms:.0f} ms -> {line!r}")
@@ -79,6 +83,7 @@ def main():
     ap.add_argument("--url", required=True, help="server address, e.g. http://localhost:5000")
     ap.add_argument("--key", required=True, help="device key from Settings -> Device key")
     ap.add_argument("--device", default="simulator", help="name shown in the Arrivals feed")
+    ap.add_argument("--room", default="", help="act as the reader in this classroom, e.g. R201 (empty = gate)")
     ap.add_argument("--timeout", type=float, default=8, help="seconds to wait (ESP32 waits 8, UNO 4)")
     ap.add_argument("--tap", action="append", default=[], metavar="UID",
                     help="tap these cards and exit (can be repeated)")
@@ -91,14 +96,14 @@ def main():
     s = requests.Session()
     s.headers["X-API-Key"] = args.key
 
-    print(f"Simulated reader '{args.device}' -> {url}")
+    print(f"Simulated reader '{args.device}'" + (f" in room {args.room}" if args.room else " at the gate") + f" -> {url}")
     lcd("Put your card", "Attendance")
 
     if args.tap:
         for i, uid in enumerate(args.tap):
             if i:
                 time.sleep(args.gap)
-            tap(s, url, uid, args.device, args.timeout)
+            tap(s, url, uid, args.device, args.timeout, args.room)
         return
 
     print("\nType a card UID and press Enter to tap it (Enter = same card again, q = quit).")
@@ -114,7 +119,7 @@ def main():
         uid = uid or last
         if uid:
             last = uid
-            tap(s, url, uid, args.device, args.timeout)
+            tap(s, url, uid, args.device, args.timeout, args.room)
 
 
 if __name__ == "__main__":

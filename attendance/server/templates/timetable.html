@@ -1,0 +1,87 @@
+{% extends 'base.html' %}{% block title %}{{ _('Timetable') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Timetable') }}</h1><p>{{ _('{s} subjects · {n} classes a week', s=subjects|length, n=n_slots) }}</p></div>
+<div class="row"><button type="button" class="ghost" onclick="openSubject()">{{ _('Add subject') }}</button>
+<button type="button" onclick="openSlot()" {{ 'disabled' if not subjects }}><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg>{{ _('Add class') }}</button></div></div>
+
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Weekly classes') }}</h2>{% if rooms %}<span class="mute" style="font-size:13px">{{ _('Rooms') }}: {% for r in rooms %}<span class="room">{{ r }}</span> {% endfor %}</span>{% endif %}</div>
+{% if n_slots %}{% for d in days if d.slots %}
+<div class="tt-dayh"><h3 class="tt-day">{{ _(d.name) }}</h3></div>
+<div class="tw"><table><tbody>{% for s in d.slots %}<tr>
+<td class="num nowrap" style="width:130px"><b>{{ s.start_time }}</b><small class="mute"> – {{ s.end_time }}</small></td>
+<td><b>{{ s.code }}</b> {{ s.subject }}<small class="mute" style="display:block">{{ s.major or _('All majors') }}{% if s.year %}, {{ _('Year {n}', n=s.year) }}{% endif %}{% if s.lecturer %} · {{ s.lecturer }}{% endif %}</small></td>
+<td><span class="room">{{ s.room }}</span></td>
+<td style="width:90px"><div class="actions" style="gap:2px">
+<button type="button" class="icon-act" title="{{ _('Edit') }}" aria-label="{{ _('Edit') }} {{ s.code }}" onclick='openSlot({{ {"id": s.id, "subject_id": s.subject_id, "weekday": s.weekday, "start_time": s.start_time, "end_time": s.end_time, "room": s.room}|tojson }})'><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+<form method="post" action="{{ url_for('delete_slot', tid=s.id) }}" data-confirm-title="{{ _('Remove {c} on {d}?', c=s.code, d=_(d.name)) }}" data-confirm="{{ _('Past attendance for this class is kept.') }}" data-confirm-button="{{ _('Remove') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ s.code }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
+</div></td></tr>{% endfor %}</tbody></table></div>
+{% endfor %}
+{% else %}<div class="empty-state"><p style="margin:0 0 14px;color:var(--ink);font-size:16px">{{ _('No classes yet') }}</p>
+<p style="margin:0 0 16px">{{ _('First add a subject, then add the days and times it is taught.') }}</p></div>{% endif %}
+</div>
+
+<aside class="stack-gap">
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Subjects') }}</h2><span class="badge num">{{ subjects|length }}</span></div>
+{% if subjects %}<ul class="daylist">{% for s in subjects %}<li>
+<div><b>{{ s.code }} · {{ s.name }}</b><small>{{ s.major or _('All majors') }}{% if s.year %}, {{ _('Year {n}', n=s.year) }}{% endif %}{% if s.lecturer %} · {{ s.lecturer }}{% endif %}{% if s.lecturer_chat_id %} · Telegram ✓{% endif %}</small></div>
+<div class="actions" style="gap:2px">
+<button type="button" class="icon-act" title="{{ _('Edit') }}" aria-label="{{ _('Edit') }} {{ s.code }}" onclick='openSubject({{ {"id": s.id, "code": s.code, "name": s.name, "lecturer": s.lecturer or "", "lecturer_chat_id": s.lecturer_chat_id or "", "major": s.major or "", "year": s.year or ""}|tojson }})'><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+<form method="post" action="{{ url_for('delete_subject', sid=s.id) }}" data-confirm-title="{{ _('Delete {c}?', c=s.code) }}" data-confirm="{{ _("This also deletes its classes and all their attendance records. This can't be undone.") }}" data-confirm-button="{{ _('Delete') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ s.code }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
+</div></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('No subjects yet.') }}</p>{% endif %}
+</div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Classroom readers') }}</h2></div><div class="panel-b">
+<p class="mute" style="margin:0">{{ _('Put one ESP32 reader in each room and set its ROOM to the same name as here, e.g. R201. A reader with no room is the gate reader.') }}</p>
+<p class="mute" style="margin:10px 0 0">{{ _('A tap counts from {b} min before the start; on time until {l} min after the start. Change this in Settings.', b=cfg.int('class_open_before'), l=cfg.int('class_late_minutes')) }}</p>
+</div></div>
+</aside>
+</div>
+
+<dialog class="modal" id="subject-dlg" aria-labelledby="sj-title">
+<form method="post" action="{{ url_for('save_subject') }}">
+<div class="m-h"><div><h2 id="sj-title">{{ _('Add subject') }}</h2><p>{{ _('Which class group takes it, and who teaches it.') }}</p></div>
+<button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-b"><input type="hidden" name="id" id="sj-id">
+<div class="f2">
+<div><label for="sj-code">{{ _('Subject code') }}</label><input id="sj-code" name="code" required maxlength="20" placeholder="CS201" class="mono"></div>
+<div><label for="sj-name">{{ _('Subject name') }}</label><input id="sj-name" name="name" required maxlength="120" placeholder="Database Systems"></div>
+<div><label for="sj-major">{{ _('Major') }}</label><input id="sj-major" name="major" list="majors" placeholder="Computer Science"><datalist id="majors">{% for m in majors %}<option value="{{ m }}">{% endfor %}</datalist><div class="hint">{{ _('Empty = all majors') }}</div></div>
+<div><label for="sj-year">{{ _('Year') }}</label><select id="sj-year" name="year" style="width:100%"><option value="">{{ _('All years') }}</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select></div>
+<div><label for="sj-lect">{{ _('Lecturer') }}</label><input id="sj-lect" name="lecturer" maxlength="80" placeholder="Mr. Dara"></div>
+<div><label for="sj-chat">{{ _("Lecturer's Telegram chat ID") }}</label><input id="sj-chat" name="lecturer_chat_id" placeholder="{{ _('Optional') }}"><div class="hint">{{ _('Gets one summary after each class. Empty = the main group.') }}</div></div>
+</div></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Save') }}</button></div>
+</form></dialog>
+
+<dialog class="modal" id="slot-dlg" aria-labelledby="sl-title">
+<form method="post" action="{{ url_for('save_slot') }}">
+<div class="m-h"><div><h2 id="sl-title">{{ _('Add class') }}</h2><p>{{ _('A class that repeats every week.') }}</p></div>
+<button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-b"><input type="hidden" name="id" id="sl-id">
+<div class="f2">
+<div class="full"><label for="sl-subject">{{ _('Subject') }}</label><select id="sl-subject" name="subject_id" required style="width:100%">{% for s in subjects %}<option value="{{ s.id }}">{{ s.code }} · {{ s.name }}</option>{% endfor %}</select></div>
+<div><label for="sl-day">{{ _('Day') }}</label><select id="sl-day" name="weekday" style="width:100%">{% for w in weekdays %}<option value="{{ loop.index0 }}">{{ _(w) }}</option>{% endfor %}</select></div>
+<div><label for="sl-room">{{ _('Room') }}</label><input id="sl-room" name="room" required maxlength="20" list="rooms" placeholder="R201" class="mono"><datalist id="rooms">{% for r in rooms %}<option value="{{ r }}">{% endfor %}</datalist></div>
+<div><label for="sl-start">{{ _('Start') }}</label><input id="sl-start" name="start_time" type="time" required value="07:30"></div>
+<div><label for="sl-end">{{ _('End') }}</label><input id="sl-end" name="end_time" type="time" required value="09:00"></div>
+</div></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Save') }}</button></div>
+</form></dialog>
+
+<script>
+function fill(map, data){ for (const [k, id] of map) document.getElementById(id).value = data[k] ?? ''; }
+function openSubject(s){ s = s || {};
+  document.getElementById('sj-title').textContent = s.id ? {{ _('Edit subject')|tojson }} : {{ _('Add subject')|tojson }};
+  fill([['id','sj-id'],['code','sj-code'],['name','sj-name'],['major','sj-major'],['year','sj-year'],['lecturer','sj-lect'],['lecturer_chat_id','sj-chat']], s);
+  document.getElementById('subject-dlg').showModal(); }
+function openSlot(s){ s = s || {start_time:'07:30', end_time:'09:00', weekday:0};
+  document.getElementById('sl-title').textContent = s.id ? {{ _('Edit class')|tojson }} : {{ _('Add class')|tojson }};
+  const sel = document.getElementById('sl-subject'); const keep = sel.value;
+  fill([['id','sl-id'],['weekday','sl-day'],['room','sl-room'],['start_time','sl-start'],['end_time','sl-end']], s);
+  sel.value = s.subject_id ?? keep;
+  document.getElementById('slot-dlg').showModal(); }
+{% if request.args.get('add') == 'subject' %}openSubject();{% endif %}
+</script>
+{% endblock %}

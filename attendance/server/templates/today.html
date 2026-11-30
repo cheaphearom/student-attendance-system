@@ -12,7 +12,8 @@
 {% if g.admin %}
 <div class="panel"><div class="panel-h"><h2>{{ _('Try a card') }}</h2></div><div class="panel-b">
 <form class="row" method="post" action="{{ url_for('simulate') }}">
-<div class="grow"><label for="uid" class="mute" style="font-weight:400">{{ _('Card UID, without a reader') }}</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div><button>{{ _('Scan') }}</button></form>
+<div class="grow"><label for="uid" class="mute" style="font-weight:400">{{ _('Card UID, without a reader') }}</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div>
+<div style="width:96px"><label for="sim-room" class="mute" style="font-weight:400">{{ _('Room') }}</label><input id="sim-room" name="room" placeholder="{{ _('Gate') }}" class="mono"></div><button>{{ _('Scan') }}</button></form>
 {% if last_reply %}<div class="result">{{ _('Reader would show:') }} <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ _({'IN':'In','OUT':'Out','INFO':'Again','DENY':'Denied'}.get(last_reply.split('|')[0], 'Denied')) }}</span></div>{% endif %}
 </div></div>
 <div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">

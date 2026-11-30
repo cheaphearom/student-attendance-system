@@ -13,6 +13,17 @@
 </div>
 <button>{{ _('Save') }}</button></form></div></div>
 
+<div class="panel"><div class="panel-h"><h2>{{ _('Class attendance') }}</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('save_class_settings') }}">
+<div class="f2">
+<div><label for="c-open">{{ _('Tap opens (minutes before start)') }}</label><input id="c-open" name="class_open_before" type="number" min="0" max="120" value="{{ cfg.class_open_before }}"></div>
+<div><label for="c-late">{{ _('Late after (minutes after start)') }}</label><input id="c-late" name="class_late_minutes" type="number" min="0" max="180" value="{{ cfg.class_late_minutes }}"></div>
+<div><label for="c-min">{{ _('Minimum attendance (%)') }}</label><input id="c-min" name="class_min_percent" type="number" min="0" max="100" value="{{ cfg.class_min_percent }}"></div>
+<div><label for="c-term">{{ _('Term starts') }}</label><input id="c-term" name="term_start" type="date" value="{{ cfg.term_start }}"><div class="hint">{{ _('Rates count from this day. Set it each new term.') }}</div></div>
+</div>
+<p class="hint">{{ _('The gate check-in above still works on its own. Classroom readers send their room name.') }}</p>
+<button>{{ _('Save') }}</button></form></div></div>
+
 <div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
 <form method="post" action="{{ url_for('save_telegram') }}">
 <div class="field"><label for="tok">Bot token</label><input id="tok" type="password" name="telegram_bot_token" autocomplete="off"

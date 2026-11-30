@@ -290,6 +290,42 @@ Days when nobody scanned (weekends, holidays) are skipped. **Send summary now** 
 After 5 wrong passwords for one username within 15 minutes, that username is locked for 5 minutes (30 wrong attempts
 from one IP address locks that address). The lock is stored in the database, so it works on Vercel too.
 
+## Class attendance (a reader in each classroom)
+
+The gate reader records when a student arrives at and leaves the campus. Class attendance is separate: it records
+which **classes** each student attends.
+
+1. **Timetable → Add subject**: code, name, which major and year take it (empty = all), lecturer, and optionally the
+   lecturer's Telegram chat ID.
+2. **Timetable → Add class**: subject, day of the week, start and end time, and room (e.g. `R201`). It repeats every
+   week. Two classes can't be in the same room at the same time.
+3. In each classroom ESP32, set `ROOM` to that room name (`const char *ROOM = "R201";`). Leave the gate reader's
+   `ROOM` empty. (`bridge.py --room R201` and `device_sim.py --room R201` do the same without an ESP32.)
+
+When a student taps in a classroom:
+
+| Tap | Result | LCD |
+|---|---|---|
+| From 15 min before the start until start + 10 min | On time | `CS201 07:32 OK` |
+| Later, until the class ends | Late | `CS201 07:46 LATE` |
+| Already tapped for this class | Nothing changes | `CS201 at 07:32` |
+| The student's major/year doesn't take this subject | Refused | `Not your class` |
+| No class in this room right now | Nothing | `No class R201` |
+
+When a class ends, every student in its group who didn't tap is marked **Absent**. The lecturer then gets one
+Telegram card with the result and the absent and late names (the main group gets it if the subject has no
+lecturer chat ID). Students with a chat ID get a card for each class tap, and a **warning** when their rate in a
+subject drops below the minimum (80% by default, checked once they have had 3 classes in it).
+
+- **Classes** (menu) shows the day's sessions live: on time, late and absent counts, and who is below the minimum.
+  Click a class to see its students. Anyone can view it, like Today.
+- The **student page** shows the rate per subject this term.
+- **Export → Class attendance (CSV)**: one row per student per class.
+- **Settings → Class attendance**: minutes before the start, late minutes, minimum %, and the **term start date**
+  (rates count from that day; set it each new term).
+- Classes are closed within a minute whenever anyone opens a page or a reader scans, and at least once an hour
+  by the Vercel schedule. Holidays are skipped. Removing a class from the timetable keeps its past attendance.
+
 ## Gate display (TV at the entrance)
 
 Open **Gate display** in the sidebar (or `https://<your-site>/display`) on a TV or monitor next to the reader and

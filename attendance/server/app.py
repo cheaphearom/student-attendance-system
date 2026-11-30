@@ -124,6 +124,44 @@ CREATE TABLE IF NOT EXISTS login_failures (
     first_at     TEXT NOT NULL,
     locked_until TEXT
 );
+CREATE TABLE IF NOT EXISTS subjects (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    code             TEXT NOT NULL UNIQUE,
+    name             TEXT NOT NULL,
+    lecturer         TEXT,
+    lecturer_chat_id TEXT,
+    major            TEXT,
+    year             INTEGER,
+    created_at       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS timetable (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    weekday    INTEGER NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time   TEXT NOT NULL,
+    room       TEXT NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_timetable_room ON timetable(room, weekday);
+CREATE TABLE IF NOT EXISTS class_attendance (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    timetable_id INTEGER NOT NULL REFERENCES timetable(id) ON DELETE CASCADE,
+    student_id   INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    day          TEXT NOT NULL,
+    time         TEXT,
+    status       TEXT NOT NULL,
+    UNIQUE(timetable_id, student_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_class_att_day ON class_attendance(day);
+CREATE INDEX IF NOT EXISTS idx_class_att_student ON class_attendance(student_id);
+CREATE TABLE IF NOT EXISTS class_closed (
+    timetable_id INTEGER NOT NULL REFERENCES timetable(id) ON DELETE CASCADE,
+    day          TEXT NOT NULL,
+    closed_at    TEXT NOT NULL,
+    PRIMARY KEY (timetable_id, day)
+);
 """
 # Same schema for Postgres. Dates/times stay TEXT so both backends behave identically.
 SCHEMA_PG = SCHEMA_SQLITE.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
@@ -190,6 +228,11 @@ DEFAULTS = {
     "summary_enabled": "1",   # daily Telegram summary to the lecturer group
     "summary_time": "09:00",
     "summary_sent_day": "",
+    # class (per-session) attendance with a reader in each classroom
+    "class_open_before": "15",   # minutes before the start a tap already counts
+    "class_late_minutes": "10",  # minutes after the start a tap is still on time
+    "class_min_percent": "80",   # warn the student below this attendance rate
+    "term_start": "",            # count class attendance from this day (empty = all)
 }
 GENERATED = {  # created once with random values
     "secret_key": lambda: secrets.token_hex(32),
@@ -242,14 +285,21 @@ def save_settings(conn, values):
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, str(v)))
 
 
+def table_columns(conn, table):
+    if USE_PG:
+        return {r["column_name"] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?", (table,)).fetchall()}
+    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
 def migrate_students(conn):
     """Older databases had class_name / parent_chat_id. Add the university columns
-    (major, year, chat_id) and copy the old values over once."""
-    if USE_PG:
-        cols = {r["column_name"] for r in conn.execute(
-            "SELECT column_name FROM information_schema.columns WHERE table_name = 'students'").fetchall()}
-    else:
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(students)").fetchall()}
+    (major, year, chat_id) and copy the old values over once. Scans get a `room`
+    column (empty = gate reader, else the classroom the reader is in)."""
+    scan_cols = table_columns(conn, "scans")
+    if scan_cols and "room" not in scan_cols:
+        conn.execute("ALTER TABLE scans ADD COLUMN room TEXT")
+    cols = table_columns(conn, "students")
     for col, typ in (("major", "TEXT"), ("year", "INTEGER"), ("chat_id", "TEXT")):
         if col not in cols:
             conn.execute(f"ALTER TABLE students ADD COLUMN {col} {typ}")
@@ -485,6 +535,96 @@ KM.update({
     "Please see the office": "សូមទាក់ទងការិយាល័យ", "Full screen": "ពេញអេក្រង់", "Recent": "ថ្មីៗ",
     "Hello": "សួស្តី", "Open the gate display on a TV at the entrance.": "បើកអេក្រង់នេះនៅលើទូរទស្សន៍នៅច្រកចូល។",
 })
+# class attendance
+KM.update({
+    "A class that repeats every week.": "ថ្នាក់ដែលមានរៀងរាល់សប្ដាហ៍។",
+    "A tap counts from {b} min before the start; on time until {l} min after the start. Change this in Settings.":
+        "ស្កេនបានចាប់ពី {b} នាទីមុនម៉ោងចូល ហើយទាន់ម៉ោងរហូតដល់ {l} នាទីក្រោយម៉ោងចូល។ អាចប្ដូរនៅក្នុងការកំណត់។",
+    "Add class": "បន្ថែមម៉ោងរៀន",
+    "Add subject": "បន្ថែមមុខវិជ្ជា",
+    "Add subjects and weekly classes, and put a reader in each room.": "បន្ថែមមុខវិជ្ជា និងម៉ោងរៀនប្រចាំសប្ដាហ៍ ហើយដាក់ម៉ាស៊ីនអានកាតនៅបន្ទប់នីមួយៗ។",
+    "Below minimum": "ទាបជាងកម្រិត",
+    "Below {p}%": "ក្រោម {p}%",
+    "Came": "បានមក",
+    "Choose a subject, a day and a room.": "សូមជ្រើសរើសមុខវិជ្ជា ថ្ងៃ និងបន្ទប់។",
+    "Class attendance": "វត្តមានក្នុងថ្នាក់",
+    "Class attendance (CSV)": "វត្តមានក្នុងថ្នាក់ (CSV)",
+    "Class attendance settings saved.": "បានរក្សាទុកការកំណត់វត្តមានក្នុងថ្នាក់។",
+    "Class group": "ក្រុមថ្នាក់",
+    "Class removed from the timetable.": "បានដកម៉ោងរៀនចេញពីកាលវិភាគ។",
+    "Class saved.": "បានរក្សាទុកម៉ោងរៀន។",
+    "Classes": "ថ្នាក់រៀន",
+    "Classes this term": "ថ្នាក់រៀនឆមាសនេះ",
+    "Classroom readers": "ម៉ាស៊ីនអានកាតក្នុងថ្នាក់",
+    "Counted after {n} classes in a subject. Students with a Telegram chat ID get a warning when they drop below.":
+        "គិតបន្ទាប់ពីរៀនបាន {n} ដងក្នុងមុខវិជ្ជាមួយ។ និស្សិតដែលមាន Telegram chat ID នឹងទទួលបានការព្រមាន ពេលធ្លាក់ក្រោមកម្រិត។",
+    "Delete {c}?": "លុប {c}?",
+    "Edit class": "កែម៉ោងរៀន",
+    "Edit subject": "កែមុខវិជ្ជា",
+    "Empty = all majors": "ទុកទទេ = គ្រប់ជំនាញ",
+    "End": "ម៉ោងចេញ",
+    "Every student is above the minimum.": "និស្សិតទាំងអស់លើសកម្រិតអប្បបរមា។",
+    "Finished": "បានបញ្ចប់",
+    "First add a subject, then add the days and times it is taught.": "បន្ថែមមុខវិជ្ជាជាមុនសិន បន្ទាប់មកបន្ថែមថ្ងៃ និងម៉ោងបង្រៀន។",
+    "Gate": "ច្រកចូល",
+    "Gets one summary after each class. Empty = the main group.": "ទទួលបានសេចក្ដីសង្ខេបមួយ ក្រោយថ្នាក់នីមួយៗ។ ទុកទទេ = ក្រុមធំ។",
+    "Late after (minutes after start)": "យឺតក្រោយ (នាទីក្រោយម៉ោងចូល)",
+    "Late after start + {m} min": "យឺតក្រោយម៉ោងចូល + {m} នាទី",
+    "Lecturer": "សាស្ត្រាចារ្យ",
+    "Lecturer's Telegram chat ID": "Telegram chat ID របស់សាស្ត្រាចារ្យ",
+    "Minimum": "អប្បបរមា",
+    "Minimum attendance (%)": "វត្តមានអប្បបរមា (%)",
+    "Minutes and percent must be whole numbers.": "នាទី និងភាគរយ ត្រូវតែជាលេខគត់។",
+    "No class attendance yet.": "មិនទាន់មានវត្តមានក្នុងថ្នាក់នៅឡើយ។",
+    "No classes on this day.": "គ្មានថ្នាក់រៀននៅថ្ងៃនេះទេ។",
+    "No classes yet": "មិនទាន់មានម៉ោងរៀន",
+    "No students in this class group yet.": "មិនទាន់មាននិស្សិតក្នុងក្រុមថ្នាក់នេះទេ។",
+    "No subjects yet.": "មិនទាន់មានមុខវិជ្ជា។",
+    "No timetable yet": "មិនទាន់មានកាលវិភាគ",
+    "Not yet": "មិនទាន់មក",
+    "One row per student per class: subject, room, tap time and on time / late / absent.":
+        "មួយជួរសម្រាប់និស្សិតម្នាក់ក្នុងថ្នាក់មួយ៖ មុខវិជ្ជា បន្ទប់ ម៉ោងស្កេន និងទាន់ម៉ោង / យឺត / អវត្តមាន។",
+    "Past attendance for this class is kept.": "វត្តមានចាស់របស់ថ្នាក់នេះនៅតែរក្សាទុក។",
+    "Put one ESP32 reader in each room and set its ROOM to the same name as here, e.g. R201. A reader with no room is the gate reader.":
+        "ដាក់ម៉ាស៊ីន ESP32 មួយនៅបន្ទប់នីមួយៗ ហើយកំណត់ ROOM ដូចឈ្មោះនៅទីនេះ ឧ. R201។ ម៉ាស៊ីនដែលគ្មាន ROOM គឺជាម៉ាស៊ីននៅច្រកចូល។",
+    "Rates count from this day. Set it each new term.": "អត្រាគិតចាប់ពីថ្ងៃនេះ។ កំណត់ឡើងវិញរាល់ឆមាសថ្មី។",
+    "Remove {c} on {d}?": "ដក {c} {d}?",
+    "Room": "បន្ទប់",
+    "Room {r} already has {c} at that time.": "បន្ទប់ {r} មាន {c} នៅម៉ោងនោះរួចហើយ។",
+    "Rooms": "បន្ទប់",
+    "Sessions": "ម៉ោងរៀន",
+    "Set up timetable": "រៀបចំកាលវិភាគ",
+    "Start": "ម៉ោងចូល",
+    "Start and end must be HH:MM, and the end after the start.": "ម៉ោងចូល និងចេញត្រូវជា HH:MM ហើយម៉ោងចេញក្រោយម៉ោងចូល។",
+    "Subject": "មុខវិជ្ជា",
+    "Subject code": "លេខកូដមុខវិជ្ជា",
+    "Subject code and name are required.": "ត្រូវការលេខកូដ និងឈ្មោះមុខវិជ្ជា។",
+    "Subject code {c} already exists.": "លេខកូដមុខវិជ្ជា {c} មានរួចហើយ។",
+    "Subject deleted.": "បានលុបមុខវិជ្ជា។",
+    "Subject name": "ឈ្មោះមុខវិជ្ជា",
+    "Subject saved.": "បានរក្សាទុកមុខវិជ្ជា។",
+    "Subjects": "មុខវិជ្ជា",
+    "Tap opens (minutes before start)": "ចាប់ផ្ដើមស្កេន (នាទីមុនម៉ោងចូល)",
+    "Tap time": "ម៉ោងស្កេន",
+    "Term starts": "ចាប់ផ្ដើមឆមាស",
+    "The gate check-in above still works on its own. Classroom readers send their room name.":
+        "ការស្កេននៅច្រកចូលនៅតែដំណើរការដដែល។ ម៉ាស៊ីនក្នុងថ្នាក់ផ្ញើឈ្មោះបន្ទប់របស់វា។",
+    "This also deletes its classes and all their attendance records. This can't be undone.":
+        "វានឹងលុបម៉ោងរៀន និងវត្តមានទាំងអស់របស់វាផងដែរ។ មិនអាចត្រឡប់វិញបានទេ។",
+    "Time": "ម៉ោង",
+    "Timetable": "កាលវិភាគ",
+    "Weekly classes": "ម៉ោងរៀនប្រចាំសប្ដាហ៍",
+    "Which class group takes it, and who teaches it.": "ក្រុមថ្នាក់ណារៀន និងអ្នកណាបង្រៀន។",
+    "become absent when the class ends": "នឹងក្លាយជាអវត្តមាន ពេលថ្នាក់បញ្ចប់",
+    "counted when a class ends": "គិតពេលថ្នាក់បញ្ចប់",
+    "taps before the late time": "ស្កេនមុនម៉ោងយឺត",
+    "{a} of {h} classes": "{a} ក្នុងចំណោម {h} ដង",
+    "{n} live now": "{n} កំពុងរៀន",
+    "{s} subjects · {n} classes a week": "{s} មុខវិជ្ជា · {n} ម៉ោងក្នុងមួយសប្ដាហ៍",
+    "Monday": "ថ្ងៃច័ន្ទ", "Tuesday": "ថ្ងៃអង្គារ", "Wednesday": "ថ្ងៃពុធ", "Thursday": "ថ្ងៃព្រហស្បតិ៍",
+    "Friday": "ថ្ងៃសុក្រ", "Saturday": "ថ្ងៃសៅរ៍", "Sunday": "ថ្ងៃអាទិត្យ",
+})
+
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
 
@@ -678,7 +818,7 @@ def process_scan(raw_uid, source="unknown", at=None):
             else:
                 name = lcd_name(st["name"])
                 last = conn.execute(
-                    "SELECT ts FROM scans WHERE uid = ? AND result != 'DENY' "
+                    "SELECT ts FROM scans WHERE uid = ? AND result != 'DENY' AND (room IS NULL OR room = '') "
                     "ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
                 recent = False
                 if last:
@@ -731,6 +871,322 @@ def process_scan(raw_uid, source="unknown", at=None):
         telegram_notify(cfg, text, chat, photo=photo)
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
+
+
+# ---------------------------------------------------------------------------
+# Class attendance: a reader in each classroom, a weekly timetable
+# ---------------------------------------------------------------------------
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def normalize_room(room):
+    """' r 201 ' -> 'R201'. Empty, 'gate' or 'GATE' means the gate reader."""
+    r = re.sub(r"[^0-9A-Za-z\-_.]", "", (room or "")).upper()[:20]
+    return "" if r == "GATE" else r
+
+
+def hm_minutes(hm):
+    h, m = hm[:5].split(":")
+    return int(h) * 60 + int(m)
+
+
+def minutes_hm(n):
+    n = max(0, min(n, 24 * 60 - 1))
+    return f"{n // 60:02d}:{n % 60:02d}"
+
+
+def in_group(subj, st):
+    """Does student `st` take subject `subj`? Empty major / year on the subject means 'any'."""
+    sm = (subj["major"] or "").strip().casefold()
+    if sm and sm != (st["major"] or "").strip().casefold():
+        return False
+    return not subj["year"] or subj["year"] == st["year"]
+
+
+def subject_label(subj):
+    major, year = (subj["major"] or "").strip(), subj["year"]
+    if major and year:
+        return f"{major}, Year {year}"
+    return major or (f"Year {year}" if year else "All students")
+
+
+def class_late_after(cfg, start):
+    return minutes_hm(hm_minutes(start) + cfg.int("class_late_minutes"))
+
+
+TT_SELECT = ("SELECT t.id, t.subject_id, t.weekday, t.start_time, t.end_time, t.room, t.active, t.created_at, "
+             "s.code, s.name AS subject, s.lecturer, s.lecturer_chat_id, s.major, s.year "
+             "FROM timetable t JOIN subjects s ON s.id = t.subject_id ")
+
+
+def process_class_scan(raw_uid, room, source="unknown", at=None):
+    """A tap on a classroom reader. Marks the student Present / Late for the
+    session that is on in `room` right now. Reply format as process_scan."""
+    uid = normalize_uid(raw_uid)
+    if not uid:
+        return fmt_reply("DENY", "Invalid card", "")
+    ensure_db()
+    with scan_lock:
+        notify = None
+        with db() as conn:
+            conn.lock("scan:" + uid)
+            cfg = load_settings(conn)
+            ts = at.astimezone(cfg.tz) if at else cfg.now()
+            day, hm, hms = ts.strftime("%Y-%m-%d"), ts.strftime("%H:%M"), ts.strftime("%H:%M:%S")
+            st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
+            if st is None:
+                result, reply = "DENY", fmt_reply("DENY", "Unknown card", uid)
+                notify = (msg_unknown(cfg, uid, day, hms) + f"\nRoom {html.escape(room)}", None, True,
+                          ("unknown", "Unknown card", f"Card UID  {uid}  ·  not registered", hm,
+                           f"Room {room}  ·  {english_date(day)}", "Unknown", "Security"))
+            else:
+                name = lcd_name(st["name"])
+                hol = conn.execute("SELECT name FROM holidays WHERE day = ?", (day,)).fetchone()
+                now_min, before = hm_minutes(hm), cfg.int("class_open_before")
+                cands = [] if hol else [
+                    c for c in conn.execute(TT_SELECT + "WHERE t.active = 1 AND t.room = ? AND t.weekday = ? "
+                                            "ORDER BY t.start_time", (room, ts.weekday())).fetchall()
+                    if hm_minutes(c["start_time"]) - before <= now_min <= hm_minutes(c["end_time"])]
+                mine = [c for c in cands if in_group(c, st)]
+                if hol:
+                    result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Holiday today")
+                elif not cands:
+                    result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", f"No class {room}")
+                elif not mine:
+                    result, reply = "DENY", fmt_reply("DENY", name, "Not your class")
+                else:
+                    c = mine[0]
+                    code = lcd_text(c["code"], 7)
+                    rec = conn.execute("SELECT time, status FROM class_attendance WHERE timetable_id = ? "
+                                       "AND student_id = ? AND day = ?", (c["id"], st["id"], day)).fetchone()
+                    if rec:
+                        result = "INFO"
+                        reply = fmt_reply("INFO", f"Hi {name}", f"{code} at {rec['time'][:5]}" if rec["time"]
+                                          else f"{code} ended")
+                    else:
+                        late = hm > class_late_after(cfg, c["start_time"])
+                        status = "Late" if late else "Present"
+                        conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, time, status) "
+                                     "VALUES (?, ?, ?, ?, ?)", (c["id"], st["id"], day, hms, status))
+                        result = "IN"
+                        reply = fmt_reply("IN", name, f"{code} {hm} {'LATE' if late else 'OK'}")
+                        e = html.escape
+                        text = (f"<b>Class · {'Late' if late else 'On time'}</b>\n"
+                                f"{e(st['name'])}\n{e(c['code'])} {e(c['subject'])} · Room {e(room)}\n"
+                                f"{day} {hm} · class starts {c['start_time']} · {e(cfg['school_name'])}")
+                        notify = (text, st["chat_id"], False,
+                                  ("late" if late else "ontime", st["name"], f"{c['code']}  ·  {c['subject']}", hm,
+                                   f"Room {room}  ·  starts {c['start_time']}  ·  {english_date(day)}",
+                                   "Late" if late else "On time", "Class check-in"))
+            conn.execute("INSERT INTO scans (uid, ts, result, source, room) VALUES (?, ?, ?, ?, ?)",
+                         (uid, ts.isoformat(timespec="seconds"), result, source, room))
+    if notify:
+        text, chat, staff, card = notify
+        if at:
+            text += "\n<i>Saved offline by the reader, sent later</i>"
+        if chat or staff:
+            photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
+            telegram_notify(cfg, text, chat, staff=staff, photo=photo)
+    print(f"[class] {hms} {room:<6} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
+    return reply
+
+
+def subject_rate(conn, cfg, subject_id, student_id):
+    """(attended, held) for one student in one subject since the term start."""
+    r = conn.execute(
+        "SELECT COUNT(*) AS held, SUM(CASE WHEN ca.status != 'Absent' THEN 1 ELSE 0 END) AS att "
+        "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id "
+        "WHERE t.subject_id = ? AND ca.student_id = ? AND ca.day >= ?",
+        (subject_id, student_id, cfg.get("term_start") or "")).fetchone()
+    return int(r["att"] or 0), int(r["held"] or 0)
+
+
+WARN_MIN_HELD = 3  # don't warn after the very first missed class
+
+
+def close_due_sessions():
+    """Close every session that has ended (today and yesterday): mark students
+    who didn't tap as Absent, send the lecturer one summary, and warn students
+    whose rate in that subject just fell below the minimum. Idempotent."""
+    ensure_db()
+    outbox = []  # (text, chat_id, staff, card_args)
+    with db() as conn:
+        conn.lock("class-close")
+        cfg = load_settings(conn)
+        now = cfg.now()
+        today_ = now.date()
+        min_pct = cfg.int("class_min_percent")
+        term = cfg.get("term_start") or ""
+        students = conn.execute("SELECT * FROM students").fetchall()
+        for d in (today_ - timedelta(days=1), today_):
+            ds = d.isoformat()
+            if ds < term or conn.execute("SELECT 1 FROM holidays WHERE day = ?", (ds,)).fetchone():
+                continue
+            due = conn.execute(
+                TT_SELECT + "LEFT JOIN class_closed cc ON cc.timetable_id = t.id AND cc.day = ? "
+                "WHERE t.active = 1 AND t.weekday = ? AND cc.day IS NULL ORDER BY t.start_time",
+                (ds, d.weekday())).fetchall()
+            for c in due:
+                if d == today_ and c["end_time"] > now.strftime("%H:%M"):
+                    continue
+                starts = f"{ds}T{c['start_time']}"
+                if (c["created_at"] or "") > starts:
+                    continue  # added to the timetable after this session started
+                conn.execute("INSERT INTO class_closed (timetable_id, day, closed_at) VALUES (?, ?, ?)",
+                             (c["id"], ds, now.isoformat(timespec="seconds")))
+                marked = {r["student_id"]: r for r in conn.execute(
+                    "SELECT student_id, time, status FROM class_attendance WHERE timetable_id = ? AND day = ?",
+                    (c["id"], ds)).fetchall()}
+                roster = [st for st in students if in_group(c, st) and (st["created_at"] or "") <= starts]
+                absent = [st for st in roster if st["id"] not in marked]
+                for st in absent:
+                    conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, status) "
+                                 "VALUES (?, ?, ?, 'Absent') ON CONFLICT DO NOTHING", (c["id"], st["id"], ds))
+                if not roster and not marked:
+                    continue
+                by_id = {st["id"]: st for st in students}
+                late = [by_id[i] for i, r in marked.items() if r["status"] == "Late" and i in by_id]
+                came = len(marked)
+                outbox.append(class_summary_msg(cfg, c, ds, came, len(roster), late, absent, marked))
+                for st in absent:
+                    att, held = subject_rate(conn, cfg, c["subject_id"], st["id"])
+                    if not st["chat_id"] or held < WARN_MIN_HELD:
+                        continue
+                    pct, prev = 100 * att / held, (100 * att / (held - 1))
+                    if pct < min_pct and (held - 1 < WARN_MIN_HELD or prev >= min_pct):
+                        outbox.append(class_warning_msg(cfg, c, st, att, held, min_pct))
+    for text, chat, staff, card in outbox:
+        photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
+        telegram_notify(cfg, text, chat, staff=staff, photo=photo)
+    return len(outbox)
+
+
+def class_summary_msg(cfg, c, ds, came, total, late, absent, marked):
+    e = html.escape
+
+    def names(rs, with_time=False):
+        out = [e(x["name"]) + (f" ({marked[x['id']]['time'][:5]})" if with_time else "") for x in rs[:25]]
+        return ", ".join(out) + (f" +{len(rs) - 25}" if len(rs) > 25 else "")
+
+    lines = [f"<b>Class summary · {e(c['code'])} {e(c['subject'])}</b>",
+             f"{e(subject_label(c))} · Room {e(c['room'])} · {c['start_time']}–{c['end_time']}",
+             f"{english_date(ds)}" + (f" · {e(c['lecturer'])}" if c["lecturer"] else ""),
+             f"Came <b>{came}/{total}</b> · On time {came - len(late)} · Late {len(late)} · Absent {len(absent)}"]
+    if absent:
+        lines.append(f"Absent: {names(absent)}")
+    if late:
+        lines.append(f"Late: {names(late, True)}")
+    text = "\n".join(lines)
+    text = text if len(text) < 1000 else text[:990] + "…"  # photo captions max 1024
+    kind = "ontime" if not absent and not late else ("late" if not absent else "unknown" if came == 0 else "info")
+    card = (kind, f"{c['code']}  {c['subject']}", f"{subject_label(c)}  ·  Room {c['room']}",
+            f"{came}/{total}", f"On time {came - len(late)}  ·  Late {len(late)}  ·  Absent {len(absent)}",
+            f"{c['start_time']}–{c['end_time']}", "Class summary")
+    # the lecturer gets it; without a lecturer chat ID it goes to the main group
+    chat = (c["lecturer_chat_id"] or "").strip()
+    return text, chat or None, not chat, card
+
+
+def class_warning_msg(cfg, c, st, att, held, min_pct):
+    e = html.escape
+    pct = round(100 * att / held)
+    text = (f"<b>Attendance warning · {e(c['code'])} {e(c['subject'])}</b>\n"
+            f"{e(st['name'])}: you attended {att} of {held} classes ({pct}%).\n"
+            f"The minimum is {min_pct}%. Please talk to your lecturer.")
+    card = ("unknown", st["name"], f"{c['code']}  ·  {c['subject']}", f"{pct}%",
+            f"Attended {att} of {held} classes  ·  minimum {min_pct}%", "Below minimum", "Attendance warning")
+    return text, st["chat_id"], False, card
+
+
+_close_at = 0.0
+
+
+def maybe_close_sessions():
+    """Cheap to call often: runs close_due_sessions at most once a minute per process."""
+    global _close_at
+    if time.monotonic() - _close_at < 60:
+        return
+    _close_at = time.monotonic()
+    try:
+        close_due_sessions()
+    except Exception as ex:
+        print(f"[class] closing sessions failed: {ex}")
+
+
+def session_state(cfg, c, ds):
+    now = cfg.now()
+    today_ = now.date().isoformat()
+    if ds < today_:
+        return "done"
+    if ds > today_:
+        return "upcoming"
+    hm = now.strftime("%H:%M")
+    if hm > c["end_time"]:
+        return "done"
+    return "live" if hm >= minutes_hm(hm_minutes(c["start_time"]) - cfg.int("class_open_before")) else "upcoming"
+
+
+def sessions_for_day(conn, cfg, ds):
+    """Timetable rows for one day with present / late / absent / expected counts."""
+    d = date.fromisoformat(ds)
+    rows = conn.execute(TT_SELECT + "WHERE t.weekday = ? AND (t.active = 1 OR EXISTS (SELECT 1 FROM class_attendance "
+                        "ca WHERE ca.timetable_id = t.id AND ca.day = ?)) ORDER BY t.start_time, t.room",
+                        (d.weekday(), ds)).fetchall()
+    students = conn.execute("SELECT id, major, year, created_at FROM students").fetchall()
+    counts = {}
+    for r in conn.execute("SELECT timetable_id, status, COUNT(*) AS n FROM class_attendance WHERE day = ? "
+                          "GROUP BY timetable_id, status", (ds,)).fetchall():
+        counts.setdefault(r["timetable_id"], {})[r["status"]] = r["n"]
+    out = []
+    for c in rows:
+        k = counts.get(c["id"], {})
+        starts = f"{ds}T{c['start_time']}"
+        expected = sum(1 for st in students if in_group(c, st) and (st["created_at"] or "") <= starts)
+        state = session_state(cfg, c, ds)
+        present, late = k.get("Present", 0), k.get("Late", 0)
+        absent = k.get("Absent", 0) if state == "done" else 0
+        out.append({"c": c, "state": state, "present": present, "late": late, "absent": absent,
+                    "expected": max(expected, present + late + absent), "group": subject_label(c)})
+    return out
+
+
+def low_attendance(conn, cfg, limit=200):
+    """Students under the minimum in a subject (after WARN_MIN_HELD classes)."""
+    min_pct = cfg.int("class_min_percent")
+    rows = conn.execute(
+        "SELECT ca.student_id, t.subject_id, COUNT(*) AS held, "
+        "SUM(CASE WHEN ca.status != 'Absent' THEN 1 ELSE 0 END) AS att "
+        "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id WHERE ca.day >= ? "
+        "GROUP BY ca.student_id, t.subject_id", (cfg.get("term_start") or "",)).fetchall()
+    low = [r for r in rows if r["held"] >= WARN_MIN_HELD and 100 * (r["att"] or 0) / r["held"] < min_pct]
+    if not low:
+        return []
+    st = {r["id"]: r for r in conn.execute("SELECT id, name, student_code FROM students").fetchall()}
+    sj = {r["id"]: r for r in conn.execute("SELECT id, code, name FROM subjects").fetchall()}
+    out = [{"student": st[r["student_id"]], "subject": sj[r["subject_id"]], "att": r["att"] or 0,
+            "held": r["held"], "pct": round(100 * (r["att"] or 0) / r["held"])}
+           for r in low if r["student_id"] in st and r["subject_id"] in sj]
+    return sorted(out, key=lambda x: (x["pct"], x["student"]["name"]))[:limit]
+
+
+def student_subjects(conn, cfg, sid):
+    """Per-subject attendance for the student page."""
+    rows = conn.execute(
+        "SELECT s.id, s.code, s.name, COUNT(*) AS held, "
+        "SUM(CASE WHEN ca.status = 'Present' THEN 1 ELSE 0 END) AS present, "
+        "SUM(CASE WHEN ca.status = 'Late' THEN 1 ELSE 0 END) AS late, "
+        "SUM(CASE WHEN ca.status = 'Absent' THEN 1 ELSE 0 END) AS absent "
+        "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id JOIN subjects s ON s.id = t.subject_id "
+        "WHERE ca.student_id = ? AND ca.day >= ? GROUP BY s.id, s.code, s.name ORDER BY s.code",
+        (sid, cfg.get("term_start") or "")).fetchall()
+    out = []
+    for r in rows:
+        held = r["held"] or 0
+        att = (r["present"] or 0) + (r["late"] or 0)
+        out.append({"code": r["code"], "name": r["name"], "held": held, "present": r["present"] or 0,
+                    "late": r["late"] or 0, "absent": r["absent"] or 0, "att": att,
+                    "pct": round(100 * att / held) if held else None})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -802,7 +1258,7 @@ except Exception as e:  # e.g. database unreachable; retried on first request
 # Anyone can VIEW today's attendance and history. Everything that changes data,
 # shows card UIDs / settings, or exports files needs an admin login.
 PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static", "set_lang", "api_daily_summary",
-                    "today", "history", "api_scans", "api_summary", "display"}
+                    "today", "history", "api_scans", "api_summary", "display", "classes_today", "class_session"}
 
 
 app.jinja_env.globals["_"] = _
@@ -1074,6 +1530,7 @@ def logout():
 @app.route("/")
 def today():
     cfg = get_cfg()
+    maybe_close_sessions()
     day = cfg.now().date().isoformat()
     serial_text = ""
     if serial_status["enabled"]:
@@ -1092,7 +1549,7 @@ def api_scans():
             "SELECT sc.id, sc.uid, sc.ts, sc.result, sc.source, st.name, a.status, a.check_in FROM scans sc "
             "LEFT JOIN students st ON st.uid = sc.uid "
             "LEFT JOIN attendance a ON a.student_id = st.id AND a.day = ? "
-            "WHERE sc.ts LIKE ? ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day, day + "%")).fetchall()
+            "WHERE sc.ts LIKE ? AND (sc.room IS NULL OR sc.room = '') ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day, day + "%")).fetchall()
     admin = g.admin is not None
     return jsonify([{"id": r["id"], "uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
                      "source": r["source"], "name": r["name"], "registered": r["name"] is not None,
@@ -1104,6 +1561,7 @@ def api_scans():
 def api_summary():
     """Today's counts for the live KPI cards and the gate display."""
     day = get_cfg().now().date().isoformat()
+    maybe_close_sessions()
     _rows, c = day_report(day)
     with db() as conn:
         hol = conn.execute("SELECT name FROM holidays WHERE day = ?", (day,)).fetchone()
@@ -1123,7 +1581,9 @@ def display():
 
 @app.route("/simulate", methods=["POST"])
 def simulate():
-    session["last_reply"] = process_scan(request.form.get("uid", ""), source="web")
+    room = normalize_room(request.form.get("room"))
+    uid = request.form.get("uid", "")
+    session["last_reply"] = process_class_scan(uid, room, source="web") if room else process_scan(uid, source="web")
     return redirect(url_for("today"))
 
 
@@ -1353,6 +1813,7 @@ def student_detail(sid):
         recs = {r["day"]: r for r in conn.execute(
             "SELECT day, check_in, check_out, status FROM attendance WHERE student_id = ? AND day BETWEEN ? AND ?",
             (sid, first.isoformat(), nxt.isoformat())).fetchall()}
+        subjects = student_subjects(conn, cfg, sid)
     since = (st["created_at"] or "")[:10]
 
     def status_of(ds):
@@ -1400,7 +1861,7 @@ def student_detail(sid):
     return render_template("student.html", active="students", st=st, weeks=weeks, days=days, c=c,
                            counted=counted, rate=rate, avg=avg, month_label=month_label,
                            prev_m=prev_m, next_m=next_m, this_m=today_.strftime("%Y-%m"),
-                           cur_m=first.strftime("%Y-%m"), since=since,
+                           cur_m=first.strftime("%Y-%m"), since=since, subjects=subjects,
                            study=", ".join(x for x in ((st["major"] or "").strip(),
                                                        _("Year {n}", n=st["year"]) if st["year"] else "") if x))
 
@@ -1639,6 +2100,207 @@ def export_monthly():
                     headers={"Content-Disposition": f'attachment; filename="attendance_{first:%Y-%m}.xlsx"'})
 
 
+# ----- class attendance pages -----
+TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+
+
+def parse_hm(v):
+    m = TIME_RE.fullmatch((v or "").strip())
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else None
+
+
+@app.route("/classes")
+def classes_today():
+    cfg = get_cfg()
+    maybe_close_sessions()
+    day = parse_day(request.args.get("date"))
+    with db() as conn:
+        sessions = sessions_for_day(conn, cfg, day)
+        low = low_attendance(conn, cfg)
+        has_tt = conn.execute("SELECT 1 FROM timetable WHERE active = 1 LIMIT 1").fetchone() is not None
+        hol = conn.execute("SELECT name FROM holidays WHERE day = ?", (day,)).fetchone()
+    tot = {k: sum(x[k] for x in sessions) for k in ("present", "late", "absent", "expected")}
+    return render_template("class_sessions.html", active="classes", day=day, sessions=sessions, low=low,
+                           has_tt=has_tt, holiday=hol["name"] if hol else None, tot=tot,
+                           day_label=long_date(date.fromisoformat(day)),
+                           is_today=day == cfg.now().date().isoformat())
+
+
+@app.route("/classes/<int:tid>/<day>")
+def class_session(tid, day):
+    cfg = get_cfg()
+    day = parse_day(day)
+    with db() as conn:
+        c = conn.execute(TT_SELECT + "WHERE t.id = ?", (tid,)).fetchone()
+        if c is None:
+            return redirect(url_for("classes_today"))
+        recs = {r["student_id"]: r for r in conn.execute(
+            "SELECT student_id, time, status FROM class_attendance WHERE timetable_id = ? AND day = ?",
+            (tid, day)).fetchall()}
+        starts = f"{day}T{c['start_time']}"
+        students = [st for st in conn.execute("SELECT * FROM students ORDER BY name").fetchall()
+                    if (in_group(c, st) and (st["created_at"] or "") <= starts) or st["id"] in recs]
+    state = session_state(cfg, c, day)
+    order = {"Present": 0, "Late": 1, "Absent": 2, "Waiting": 3}
+    rows = []
+    for st in students:
+        r = recs.get(st["id"])
+        status = r["status"] if r else ("Absent" if state == "done" else "Waiting")
+        rows.append({"st": st, "status": status, "time": (r["time"] or "")[:5] if r else ""})
+    rows.sort(key=lambda x: (order.get(x["status"], 9), x["time"], x["st"]["name"]))
+    cnt = {k: sum(x["status"] == k for x in rows) for k in order}
+    return render_template("class_session.html", active="classes", c=c, day=day, rows=rows, cnt=cnt, state=state,
+                           day_label=long_date(date.fromisoformat(day)), group=subject_label(c),
+                           late_after=class_late_after(cfg, c["start_time"]))
+
+
+@app.route("/timetable")
+def timetable():
+    with db() as conn:
+        subjects = conn.execute("SELECT * FROM subjects ORDER BY code").fetchall()
+        slots = conn.execute(TT_SELECT + "WHERE t.active = 1 ORDER BY t.weekday, t.start_time, t.room").fetchall()
+        majors = [r["major"] for r in conn.execute(
+            "SELECT DISTINCT major FROM students WHERE major IS NOT NULL AND major != '' ORDER BY major").fetchall()]
+    days = [{"n": i, "name": WEEKDAYS[i], "slots": [s for s in slots if s["weekday"] == i]} for i in range(7)]
+    rooms = sorted({s["room"] for s in slots})
+    return render_template("timetable.html", active="timetable", subjects=subjects, days=days, majors=majors,
+                           rooms=rooms, weekdays=WEEKDAYS, n_slots=len(slots))
+
+
+@app.route("/subjects/save", methods=["POST"])
+def save_subject():
+    f = request.form
+    code = re.sub(r"\s+", "", (f.get("code") or "")).upper()[:20]
+    name = (f.get("name") or "").strip()[:120]
+    if not code or not name:
+        flash(_("Subject code and name are required."), "error")
+        return redirect(url_for("timetable"))
+    try:
+        year = int(f.get("year") or 0) or None
+    except ValueError:
+        year = None
+    vals = (code, name, (f.get("lecturer") or "").strip()[:80] or None,
+            (f.get("lecturer_chat_id") or "").strip()[:40] or None, (f.get("major") or "").strip()[:80] or None, year)
+    try:
+        with db() as conn:
+            if f.get("id"):
+                conn.execute("UPDATE subjects SET code = ?, name = ?, lecturer = ?, lecturer_chat_id = ?, major = ?, "
+                             "year = ? WHERE id = ?", vals + (int(f["id"]),))
+            else:
+                conn.execute("INSERT INTO subjects (code, name, lecturer, lecturer_chat_id, major, year, created_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)", vals + (get_cfg().now().isoformat(timespec="seconds"),))
+    except IntegrityErrors:
+        flash(_("Subject code {c} already exists.", c=code), "error")
+        return redirect(url_for("timetable"))
+    flash(_("Subject saved."), "ok")
+    return redirect(url_for("timetable"))
+
+
+@app.route("/subjects/<int:sid>/delete", methods=["POST"])
+def delete_subject(sid):
+    with db() as conn:
+        conn.execute("DELETE FROM subjects WHERE id = ?", (sid,))
+    flash(_("Subject deleted."), "ok")
+    return redirect(url_for("timetable"))
+
+
+@app.route("/timetable/save", methods=["POST"])
+def save_slot():
+    f = request.form
+    start, end = parse_hm(f.get("start_time")), parse_hm(f.get("end_time"))
+    room = normalize_room(f.get("room"))
+    try:
+        subject_id, weekday = int(f.get("subject_id") or 0), int(f.get("weekday") or -1)
+    except ValueError:
+        subject_id, weekday = 0, -1
+    if not (start and end and start < end):
+        flash(_("Start and end must be HH:MM, and the end after the start."), "error")
+        return redirect(url_for("timetable"))
+    if not room or not subject_id or not 0 <= weekday <= 6:
+        flash(_("Choose a subject, a day and a room."), "error")
+        return redirect(url_for("timetable"))
+    now = get_cfg().now().isoformat(timespec="seconds")
+    with db() as conn:
+        clash = conn.execute("SELECT s.code FROM timetable t JOIN subjects s ON s.id = t.subject_id "
+                             "WHERE t.active = 1 AND t.room = ? AND t.weekday = ? AND t.id != ? "
+                             "AND t.start_time < ? AND t.end_time > ?",
+                             (room, weekday, int(f.get("id") or 0), end, start)).fetchone()
+        if clash:
+            flash(_("Room {r} already has {c} at that time.", r=room, c=clash["code"]), "error")
+            return redirect(url_for("timetable"))
+        if f.get("id"):
+            old = int(f["id"])
+            used = conn.execute("SELECT 1 FROM class_attendance WHERE timetable_id = ? LIMIT 1", (old,)).fetchone()
+            if used:  # keep the old slot for history, start a new one
+                conn.execute("UPDATE timetable SET active = 0 WHERE id = ?", (old,))
+            else:
+                conn.execute("DELETE FROM timetable WHERE id = ?", (old,))
+        conn.execute("INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?)", (subject_id, weekday, start, end, room, now))
+    flash(_("Class saved."), "ok")
+    return redirect(url_for("timetable"))
+
+
+@app.route("/timetable/<int:tid>/delete", methods=["POST"])
+def delete_slot(tid):
+    with db() as conn:
+        used = conn.execute("SELECT 1 FROM class_attendance WHERE timetable_id = ? LIMIT 1", (tid,)).fetchone()
+        if used:  # keep past attendance
+            conn.execute("UPDATE timetable SET active = 0 WHERE id = ?", (tid,))
+        else:
+            conn.execute("DELETE FROM timetable WHERE id = ?", (tid,))
+    flash(_("Class removed from the timetable."), "ok")
+    return redirect(url_for("timetable"))
+
+
+@app.route("/settings/classes", methods=["POST"])
+def save_class_settings():
+    f = request.form
+    try:
+        before = max(0, min(120, int(f.get("class_open_before") or 0)))
+        late = max(0, min(180, int(f.get("class_late_minutes") or 0)))
+        pct = max(0, min(100, int(f.get("class_min_percent") or 0)))
+    except ValueError:
+        flash(_("Minutes and percent must be whole numbers."), "error")
+        return redirect(url_for("settings"))
+    term = (f.get("term_start") or "").strip()
+    if term:
+        try:
+            term = date.fromisoformat(term).isoformat()
+        except ValueError:
+            term = ""
+    with db() as conn:
+        save_settings(conn, {"class_open_before": before, "class_late_minutes": late,
+                             "class_min_percent": pct, "term_start": term})
+    flash(_("Class attendance settings saved."), "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/export/classes.csv")
+def export_classes_csv():
+    cfg = get_cfg()
+    today_ = cfg.now().date()
+    start = parse_day(request.args.get("start"), (today_ - timedelta(days=30)).isoformat())
+    end = parse_day(request.args.get("end"), today_.isoformat())
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT ca.day, t.start_time, t.end_time, t.room, s.code, s.name AS subject, s.lecturer, "
+            "st.student_code, st.name, st.major, st.year, ca.time, ca.status "
+            "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id JOIN subjects s ON s.id = t.subject_id "
+            "JOIN students st ON st.id = ca.student_id WHERE ca.day BETWEEN ? AND ? "
+            "ORDER BY ca.day, t.start_time, s.code, st.name", (start, end)).fetchall()
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Date", "Start", "End", "Room", "Subject code", "Subject", "Lecturer", "Student ID", "Name",
+                "Major", "Year", "Tap time", "Status"])
+    for r in rows:
+        w.writerow([r["day"], r["start_time"], r["end_time"], r["room"], r["code"], r["subject"], r["lecturer"] or "",
+                    r["student_code"] or "", r["name"], r["major"] or "", r["year"] or "", r["time"] or "",
+                    "On time" if r["status"] == "Present" else r["status"]])
+    return Response("﻿" + out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=class-attendance_{start}_{end}.csv"})
+
+
 # ----- settings -----
 @app.route("/settings")
 def settings():
@@ -1783,7 +2445,15 @@ def build_summary(cfg, day):
     lines = [f"<b>Daily attendance · {e(cfg['school_name'])}</b>",
              f"{d:%A}, {d.day} {d:%B %Y}",
              f"Arrived <b>{len(arrived)}/{len(rows)}</b> · On time {len(arrived) - len(late)} · "
-             f"Late {len(late)} · Absent {len(absent)}", ""]
+             f"Late {len(late)} · Absent {len(absent)}"]
+    with db() as conn:
+        cl = conn.execute("SELECT COUNT(DISTINCT ca.timetable_id) AS n, COUNT(*) AS seats, "
+                          "SUM(CASE WHEN status != 'Absent' THEN 1 ELSE 0 END) AS came "
+                          "FROM class_attendance ca JOIN class_closed cc ON cc.timetable_id = ca.timetable_id "
+                          "AND cc.day = ca.day WHERE ca.day = ?", (day,)).fetchone()
+    if cl and cl["n"]:
+        lines.append(f"Classes so far: {cl['n']} · attendance {round(100 * (cl['came'] or 0) / cl['seats'])}%")
+    lines.append("")
     groups = {}
     for r in rows:
         key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
@@ -1846,10 +2516,17 @@ def api_daily_summary():
     if secret and not hmac.compare_digest(request.headers.get("Authorization", ""), f"Bearer {secret}"):
         return Response("unauthorized\n", status=401, mimetype="text/plain")
     try:
+        closed = close_due_sessions()
+    except Exception as ex:
+        print(f"[class] {ex}")
+        closed = 0
+    try:
         result = send_daily_summary()
     except Exception as ex:  # never fail the scheduler loudly
         print(f"[summary] {ex}")
         result = "error"
+    if closed:
+        print(f"[class] {closed} class message(s) sent")
     return Response(result + "\n", mimetype="text/plain")
 
 
@@ -1888,6 +2565,10 @@ def summary_worker():
     """Local server only: check once a minute (on Vercel the schedule does this)."""
     while True:
         try:
+            close_due_sessions()
+        except Exception as ex:
+            print(f"[class] {ex}")
+        try:
             send_daily_summary()
         except Exception as ex:
             print(f"[summary] {ex}")
@@ -1909,8 +2590,11 @@ def api_scan():
         return Response("DENY|Bad API key|\n", status=401, mimetype="text/plain")
     uid = request.form.get("uid") or request.args.get("uid", "")
     device = lcd_text(request.form.get("device", "") or "esp32", 32) or "esp32"
-    return Response(process_scan(uid, source=device, at=offline_time(request.form.get("ts"))) + "\n",
-                    mimetype="text/plain")
+    room = normalize_room(request.form.get("room") or request.args.get("room", ""))
+    at = offline_time(request.form.get("ts"))
+    reply = process_class_scan(uid, room, source=device, at=at) if room else process_scan(uid, source=device, at=at)
+    maybe_close_sessions()
+    return Response(reply + "\n", mimetype="text/plain")
 
 
 def offline_time(ts):

@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% block title %}{{ c.code }} {{ c.subject }}{% endblock %}{% block body %}
+<a class="back" href="{{ url_for('classes_today', date=day) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>{{ _('Classes') }}</a>
+<div class="page-h"><div><h1>{{ c.code }} · {{ c.subject }}</h1>
+<p class="meta"><span>{{ day_label }}</span><span class="num">{{ c.start_time }}–{{ c.end_time }}</span><span>{{ _('Room') }} {{ c.room }}</span><span>{{ group }}</span>{% if c.lecturer %}<span>{{ c.lecturer }}</span>{% endif %}</p></div>
+<span class="pill p-{{ state }}" style="font-size:14px;padding:5px 12px">{{ _({'live':'Live','upcoming':'Upcoming','done':'Finished'}[state]) }}</span></div>
+
+<section class="kpis">
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div><p class="kpi-v num">{{ cnt.Present }}</p><p class="kpi-d">{{ _('Late after') }} {{ late_after }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div><p class="kpi-v num">{{ cnt.Late }}</p><p class="kpi-d">&nbsp;</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div><p class="kpi-v num">{{ cnt.Absent }}</p><p class="kpi-d">&nbsp;</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>{{ _('Not yet') }}</div><p class="kpi-v num">{{ cnt.Waiting }}</p><p class="kpi-d">{{ _('become absent when the class ends') }}</p></div>
+</section>
+
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Students') }}</h2><span class="badge num">{{ rows|length }}</span></div>
+{% if rows %}<div class="tw"><table>
+<thead><tr><th>{{ _('Student') }}</th><th class="hide-sm">{{ _('Student ID') }}</th><th>{{ _('Tap time') }}</th><th>{{ _('Status') }}</th></tr></thead>
+<tbody>{% for r in rows %}<tr>
+<td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.st.name[:1] }}</span><div>{% if g.admin %}<a class="plain-link" href="{{ url_for('student_detail', sid=r.st.id) }}">{{ r.st.name }}</a>{% else %}{{ r.st.name }}{% endif %}</div></div></td>
+<td class="hide-sm">{{ r.st.student_code or '—' }}</td><td class="num">{{ r.time or '—' }}</td>
+<td><span class="pill p-{{ r.status }}">{{ _({'Present':'On time','Late':'Late','Absent':'Absent','Waiting':'Not yet'}[r.status]) }}</span></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty-state">{{ _('No students in this class group yet.') }}</p>{% endif %}
+</div>
+{% if state == 'live' %}<script>setTimeout(() => location.reload(), 20000);</script>{% endif %}
+{% endblock %}

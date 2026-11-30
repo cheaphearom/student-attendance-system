@@ -447,3 +447,21 @@ body.gate { margin: 0; min-height: 100vh; display: flex; flex-direction: column;
 @media (max-width: 900px) { body.gate { overflow: auto; } .g-main { grid-template-columns: 1fr; padding: 8px 16px 24px; } .g-stage { min-height: 60vh; } .g-top { padding: 16px; flex-wrap: wrap; } .g-tools { flex: 0 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .g-tap, .g-card.in { animation: none; } }
 .g-card[hidden], .g-idle[hidden] { display: none; }
+
+/* class attendance */
+.p-live{background:var(--info-bg);color:var(--info)}
+.p-upcoming,.p-done,.p-Waiting{background:var(--line-2);color:var(--mute)}
+.p-live::before{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+.room{display:inline-block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;padding:1px 8px;border-radius:6px;background:var(--line-2);color:var(--ink-2)}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--paper)}
+.tt-day{margin:0;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+@media (prefers-reduced-motion: reduce){.p-live::before{animation:none}}
+.tt-dayh{padding:14px 20px 8px;border-top:1px solid var(--line)}
+.panel-h+.tt-dayh{border-top:0}
+.tt-dayh+.tw table td{border-top-color:var(--line-2)}
+.nowrap{white-space:nowrap}
+.low-hint{margin:0;padding:12px 20px 16px;border-top:1px solid var(--line)}
+@media (max-width:1100px){.layout{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){table.sessions td,table.sessions th{padding-left:12px;padding-right:12px}}

@@ -453,6 +453,130 @@ class AttendanceTest(unittest.TestCase):
             appmod._telegram_send_one = orig
             set_settings(telegram_bot_token="", telegram_chat_id="")
 
+    def test_class_attendance(self):
+        """Classroom reader: on time / late / wrong class / no class, closing a
+        session marks absentees, lecturer summary, warning under the minimum."""
+        from datetime import date as _d, datetime as _dt, timedelta as _td
+        sent = []
+        orig_send, orig_now = appmod._telegram_send_one, appmod.Settings.now
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
+        tz = appmod.load_settings.__globals__["ZoneInfo"]("Asia/Phnom_Penh")
+        monday = _d(2026, 11, 30) - _td(days=_d(2026, 11, 30).weekday())
+        clock = {"now": _dt.combine(monday, _dt.min.time(), tz)}
+        appmod.Settings.now = lambda self: clock["now"]
+
+        def at(day, hm):
+            return _dt.combine(day, _dt.strptime(hm, "%H:%M").time(), tz)
+        try:
+            self.login()
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100staff", timezone="Asia/Phnom_Penh")
+            people = {"DA0001A1": ("Anna DS", "111"), "DB0002B2": ("Bora DS", "222"),
+                      "DC0003C3": ("Chan DS", "333"), "DD0004D4": ("Dara Other", "")}
+            for uid, (name, chat) in people.items():
+                self.c.post("/students/save", data={"uid": uid, "name": name, "major": "Data Science" if "DS" in name else "Law",
+                                                     "year": "3", "chat_id": chat})
+            r = self.c.post("/subjects/save", data={"code": "ds 301", "name": "Machine Learning", "major": "data science",
+                                                    "year": "3", "lecturer": "Mr. Dara", "lecturer_chat_id": "-100lect"})
+            self.assertEqual(r.status_code, 302)
+            with appmod.db() as conn:
+                sid = conn.execute("SELECT id FROM subjects WHERE code = 'DS301'").fetchone()["id"]
+            self.c.post("/timetable/save", data={"subject_id": sid, "weekday": "0", "start_time": "07:30",
+                                                 "end_time": "09:00", "room": "r301"})
+            # a clash in the same room is refused
+            self.c.post("/timetable/save", data={"subject_id": sid, "weekday": "0", "start_time": "08:00",
+                                                 "end_time": "10:00", "room": "R301"})
+            with appmod.db() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) AS n FROM timetable WHERE subject_id = ?", (sid,)).fetchone()["n"], 1)
+                tid = conn.execute("SELECT id FROM timetable WHERE subject_id = ?", (sid,)).fetchone()["id"]
+                conn.execute("UPDATE timetable SET created_at = '2020-01-01T00:00:00' WHERE id = ?", (tid,))
+                conn.execute("UPDATE students SET created_at = '2020-01-01T00:00:00' WHERE uid IN ('DA0001A1','DB0002B2','DC0003C3','DD0004D4')")
+
+            # two earlier weeks: Anna and Chan come, Bora doesn't
+            for weeks_ago in (2, 1):
+                day = monday - _td(weeks=weeks_ago)
+                for uid in ("DA0001A1", "DC0003C3"):
+                    self.assertTrue(appmod.process_class_scan(uid, "R301", "test", at=at(day, "07:25")).startswith("IN|"))
+                clock["now"] = at(day + _td(days=1), "08:00")   # next morning: yesterday's class closes
+                self.assertEqual(appmod.close_due_sessions(), 1)   # lecturer summary
+
+            sent.clear()
+            day = monday
+            def tap(uid, hm, room="r301"):
+                clock["now"] = at(day, hm)
+                return self.c.post("/api/scan", data={"uid": uid, "device": "room", "room": room}, headers=self.key).data.decode().strip()
+            self.assertEqual(tap("DA0001A1", "07:10").split("|")[2], "No class R301")  # opens 15 min before
+            self.assertEqual(tap("DA0001A1", "07:20"), "IN|Anna DS|DS301 07:20 OK")
+            self.assertEqual(tap("DB0002B2", "07:45"), "IN|Bora DS|DS301 07:45 LATE")
+            self.assertEqual(tap("DD0004D4", "07:50"), "DENY|Dara Other|Not your class")
+            self.assertEqual(tap("DA0001A1", "07:52", "R999"), "INFO|Hi Anna DS|No class R999")
+            self.assertEqual(tap("DA0001A1", "07:53"), "INFO|Hi Anna DS|DS301 at 07:20")
+            self.assertEqual(tap("DA0001A1", "08:59").split("|")[0], "INFO")  # same session, already marked
+            # the gate reader still works on its own
+            clock["now"] = at(day, "07:54")
+            self.assertTrue(self.scan("DA0001A1").data.decode().startswith("IN|Hi Anna DS|IN "))
+            import time as _t; _t.sleep(0.3)
+            anna = [x for x in sent if x[0] == "111" and "Class" in x[1]]
+            self.assertTrue(anna and anna[0][2][:4] == b"\x89PNG", "student gets a class card")
+            self.assertFalse(any(x[0] in ("-100staff", "-100lect") and "Class ·" in x[1] for x in sent))
+
+            # live page before the class ends: Chan is "not yet", not absent
+            r = appmod.app.test_client().get(f"/classes/{tid}/{day}")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn(b"Chan DS", r.data)
+            with appmod.db() as conn:
+                self.assertIsNone(conn.execute("SELECT 1 FROM class_attendance WHERE status = 'Absent' AND day = ?",
+                                               (day.isoformat(),)).fetchone())
+
+            sent.clear()
+            clock["now"] = at(day, "09:05")
+            self.assertGreaterEqual(appmod.close_due_sessions(), 2)
+            self.assertEqual(appmod.close_due_sessions(), 0)   # only once
+            _t.sleep(0.3)
+            lect = [x for x in sent if x[0] == "-100lect"]
+            self.assertEqual(len(lect), 1)
+            self.assertIn("Came <b>2/3</b>", lect[0][1])
+            self.assertIn("Absent: Chan DS", lect[0][1])
+            self.assertIn("Late: Bora DS (07:45)", lect[0][1])
+            # Chan: 2 of 3 = 67% < 80% -> warned once; Bora was late (attended) -> no warning
+            warn = [x for x in sent if "Attendance warning" in x[1]]
+            self.assertEqual([x[0] for x in warn], ["333"])
+            self.assertIn("2 of 3", warn[0][1])
+            self.assertFalse(any(x[0] == "-100staff" for x in sent))
+
+            pub = appmod.app.test_client()
+            r = pub.get(f"/classes?date={day}")
+            self.assertEqual(r.status_code, 200)
+            for txt in (b"DS301", b"Machine Learning", b"R301", b"Bora DS"):
+                self.assertIn(txt, r.data)          # Bora: 1 of 3 -> listed below the minimum
+            self.assertEqual(pub.get("/timetable").status_code, 302)          # admin only
+            self.assertEqual(self.c.get("/timetable").status_code, 200)
+            with appmod.db() as conn:
+                chan = conn.execute("SELECT id FROM students WHERE uid = 'DC0003C3'").fetchone()["id"]
+            r = self.c.get(f"/students/{chan}")
+            self.assertIn(b"DS301", r.data)
+            self.assertIn(b"67%", r.data)
+            r = self.c.get(f"/export/classes.csv?start={monday - _td(weeks=3)}&end={day}")
+            body = r.data.decode("utf-8-sig")
+            self.assertIn("DS301", body)
+            self.assertEqual(body.count("Chan DS"), 3)
+            self.assertIn("Absent", body)
+            # simulator with a room
+            clock["now"] = at(day, "07:40")
+            self.c.post("/simulate", data={"uid": "DC0003C3", "room": "R301"})
+            with self.c.session_transaction() as sess:
+                self.assertEqual(sess.get("last_reply"), "INFO|Hi Chan DS|DS301 ended")  # already closed
+            # removing the slot keeps its history
+            self.c.post(f"/timetable/{tid}/delete")
+            with appmod.db() as conn:
+                self.assertEqual(conn.execute("SELECT active FROM timetable WHERE id = ?", (tid,)).fetchone()["active"], 0)
+                self.assertGreater(conn.execute("SELECT COUNT(*) AS n FROM class_attendance WHERE timetable_id = ?", (tid,)).fetchone()["n"], 0)
+        finally:
+            appmod._telegram_send_one, appmod.Settings.now = orig_send, orig_now
+            set_settings(telegram_bot_token="", telegram_chat_id="")
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM subjects WHERE code = 'DS301'")
+                conn.execute("DELETE FROM students WHERE uid IN ('DA0001A1','DB0002B2','DC0003C3','DD0004D4')")
+
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}{% block title %}{{ subj.code }}{% endblock %}{% block body %}
+<a class="back" href="{{ url_for('timetable') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>{{ _('Timetable') }}</a>
+<div class="page-h"><div><h1>{{ subj.code }} · {{ subj.name }}</h1><p>{{ label }} · {{ _('{n} students take it', n=n_in) }}</p></div>
+<a class="btn ghost" href="{{ url_for('eligibility_report', subject=subj.id) }}">{{ _('Exam eligibility') }}</a></div>
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Students') }}</h2><span class="badge num">{{ n_in }}</span></div>
+{% if rows %}<div class="tw"><table><tbody>{% for r in rows %}<tr class="{{ 'cancelled' if r.why == 'removed' }}">
+<td><div class="who"><span class="av" aria-hidden="true">{{ r.st.name[:1] }}</span><div><a class="plain-link" href="{{ url_for('student_detail', sid=r.st.id) }}">{{ r.st.name }}</a><small>{{ r.st.student_code or '' }} · {{ r.st.major or '—' }}{% if r.st.year %}, {{ _('Year {n}', n=r.st.year) }}{% endif %}</small></div></div></td>
+<td>{% if r.why == 'added' %}<span class="tag">{{ _('Added by hand') }}</span>{% elif r.why == 'removed' %}<span class="pill p-cancelled">{{ _('Exempt') }}</span>{% else %}<span class="mute" style="font-size:13px">{{ _('From the class group') }}</span>{% endif %}</td>
+<td style="width:130px;text-align:right"><form method="post" action="{{ url_for('subject_students_save', sid=subj.id) }}"><input type="hidden" name="student_id" value="{{ r.st.id }}">
+{% if r.why == 'group' %}<input type="hidden" name="mode" value="remove"><button class="ghost sm" title="{{ _('Not taking this subject (exempt / already passed)') }}">{{ _('Exempt') }}</button>
+{% else %}<input type="hidden" name="mode" value="reset"><button class="ghost sm">{{ _('Undo') if r.why == 'removed' else _('Remove') }}</button>{% endif %}</form></td>
+</tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty-state">{{ _('No students yet.') }}</p>{% endif %}
+</div>
+<aside class="stack-gap">
+<div class="panel"><div class="panel-h"><h2>{{ _('Add students') }}</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">{{ _('Repeaters, electives or students from another year who also take this subject.') }}</p>
+{% if others %}<form method="post" action="{{ url_for('subject_students_save', sid=subj.id) }}"><input type="hidden" name="mode" value="add">
+<label class="search" style="margin-bottom:10px"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" placeholder="{{ _('Search') }}" oninput="const q=this.value.toLowerCase();for(const l of document.querySelectorAll('#pick label'))l.hidden=!l.dataset.q.includes(q)"></label>
+<div class="pick" id="pick">{% for st in others %}<label class="check" data-q="{{ (st.name ~ ' ' ~ (st.student_code or '') ~ ' ' ~ (st.major or ''))|lower }}"><input type="checkbox" name="student_id" value="{{ st.id }}"><span>{{ st.name }} <small class="mute">{{ st.student_code or '' }} · {{ st.major or '—' }}{% if st.year %} {{ st.year }}{% endif %}</small></span></label>{% endfor %}</div>
+<button style="width:100%;margin-top:12px">{{ _('Add selected') }}</button></form>
+{% else %}<p class="mute" style="margin:0">{{ _('Every student already takes it.') }}</p>{% endif %}
+</div></div>
+</aside></div>
+{% endblock %}

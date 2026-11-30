@@ -50,7 +50,7 @@
 </div>
 
 <dialog class="modal" id="student-dlg" aria-labelledby="sd-title">
-<form method="post" action="{{ url_for('save_student') }}">
+<form method="post" action="{{ url_for('save_student') }}" enctype="multipart/form-data">
 <div class="m-h"><div><h2 id="sd-title">{{ _('Add student') }}</h2><p id="sd-sub">{{ _('Register a new RFID card.') }}</p></div>
 <button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <div class="m-b">
@@ -63,6 +63,7 @@
 <datalist id="majors">{% for m in majors %}<option value="{{ m }}">{% endfor %}</datalist></div>
 <div><label for="sd-year">{{ _('Year') }}</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select></div>
 <div class="full"><label for="sd-chat">{{ _("Student's Telegram chat ID") }}</label><input id="sd-chat" name="chat_id" placeholder="{{ _('Optional') }}"><div class="hint">{{ _('If set, the student also gets their own check-in and check-out messages.') }}</div></div>
+<div class="full"><label for="sd-photo">{{ _('Photo') }}</label><input id="sd-photo" type="file" name="photo" accept="image/*"><div class="hint">{{ _('Shown on the displays and the class list, so lecturers can check who tapped.') }}</div></div>
 </div></div>
 <div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button id="sd-save">{{ _('Add student') }}</button></div>
 </form></dialog>

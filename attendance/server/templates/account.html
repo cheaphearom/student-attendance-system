@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% block title %}{{ _('My account') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ g.user.full_name or g.user.username }}</h1><p>{{ _('Lecturer') if g.lecturer else _('Administrator') }} · {{ g.user.username }}</p></div></div>
+<div class="layout">
+<div class="panel"><div class="panel-h"><h2>{{ _('My subjects') }}</h2><span class="badge num">{{ subjects|length }}</span></div>
+{% if subjects %}<ul class="daylist">{% for s in subjects %}<li><div><b>{{ s.code }} · {{ s.name }}</b></div>
+<a class="btn ghost" href="{{ url_for('eligibility_report', subject=s.id) }}">{{ _('Exam eligibility') }}</a></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('No subjects are linked to your account yet. An admin links them on the Timetable page.') }}</p>{% endif %}
+</div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Change your password') }}</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('change_password') }}">
+<div class="field"><label for="cur">{{ _('Current password') }}</label><input id="cur" type="password" name="current" required autocomplete="current-password"></div>
+<div class="field"><label for="new">{{ _('New password') }}</label><input id="new" type="password" name="new" required minlength="8" autocomplete="new-password"></div>
+<button>{{ _('Change') }}</button></form></div></div>
+</div>{% endblock %}

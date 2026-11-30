@@ -687,6 +687,162 @@ class AttendanceTest(unittest.TestCase):
                 conn.execute("DELETE FROM students WHERE uid IN ('5E000001','4E000002','B1000003')")
                 conn.execute("DELETE FROM departments")
 
+    def test_university_features(self):
+        """Lecturer accounts, excused leave, cancel / reschedule, eligibility, repeaters,
+        terms + promote, photos, Telegram /me."""
+        from datetime import date as _d, datetime as _dt, timedelta as _td
+        import io as _io
+        from PIL import Image
+        sent, posts = [], []
+        orig = (appmod._telegram_send_one, appmod.Settings.now, appmod.telegram_post)
+
+        class R:
+            ok, status_code = True, 200
+            text = "{}"
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
+        appmod.telegram_post = lambda token, chat, text, timeout=10: posts.append((chat, text)) or R()
+        tz = appmod.ZoneInfo("Asia/Phnom_Penh")
+        day = _d(2026, 11, 30)                     # Monday
+        clock = {"now": _dt.combine(day, _dt.min.time(), tz).replace(hour=7)}
+        appmod.Settings.now = lambda self: clock["now"]
+        at = lambda d, h, m=0: _dt.combine(d, _dt.min.time(), tz).replace(hour=h, minute=m)  # noqa: E731
+        uids = {"F1000001": ("Phy One", "Physics", "901"), "F1000002": ("Phy Two", "Physics", "902"),
+                "F1000003": ("Phy Three", "Physics", "903"), "C4000004": ("Chem Repeat", "Chemistry", "904")}
+        try:
+            self.login()
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100main")
+            for uid, (name, major, chat) in uids.items():
+                self.c.post("/students/save", data={"uid": uid, "name": name, "major": major, "year": "1", "chat_id": chat})
+            with appmod.db() as conn:
+                conn.execute("UPDATE students SET created_at = '2020-01-01T00:00:00' WHERE uid IN ('F1000001', 'F1000002', 'F1000003', 'C4000004')")
+                ids = {r["uid"]: r["id"] for r in conn.execute("SELECT id, uid FROM students WHERE uid IN ('F1000001', 'F1000002', 'F1000003', 'C4000004')").fetchall()}
+            # 6. a term around the test days
+            self.c.post("/terms/save", data={"name": "Test Semester", "start_day": "2026-11-01", "end_day": "2027-02-28"})
+            # 1. lecturer accounts
+            for u in ("lect1", "lect2"):
+                self.c.post("/settings/admins/add", data={"role": "lecturer", "username": u, "full_name": u.upper(), "password": "lecturer123"})
+            with appmod.db() as conn:
+                l1 = conn.execute("SELECT id FROM admins WHERE username = 'lect1'").fetchone()["id"]
+            self.c.post("/subjects/save", data={"code": "PH101", "name": "Mechanics", "year": "1", "audience": "majors",
+                                                "majors": "Physics", "lecturer_id": l1})
+            with appmod.db() as conn:
+                sid = conn.execute("SELECT id, lecturer FROM subjects WHERE code = 'PH101'").fetchone()
+                self.assertEqual(sid["lecturer"], "LECT1")            # name taken from the account
+                sid = sid["id"]
+            self.c.post("/timetable/save", data={"subject_id": sid, "weekday": "0", "start_time": "07:30", "end_time": "09:00", "room": "P1"})
+            with appmod.db() as conn:
+                tid = conn.execute("SELECT id FROM timetable WHERE subject_id = ?", (sid,)).fetchone()["id"]
+                conn.execute("UPDATE timetable SET created_at = '2020-01-01T00:00:00' WHERE id = ?", (tid,))
+            # 5. repeater added, one student exempt
+            self.c.post(f"/subjects/{sid}/students", data={"mode": "add", "student_id": ids["C4000004"]})
+            self.c.post(f"/subjects/{sid}/students", data={"mode": "remove", "student_id": ids["F1000003"]})
+            self.assertIn(b"Chem Repeat", self.c.get(f"/subjects/{sid}").data)
+            # 2. leave for Phy Two on that Monday
+            self.c.post(f"/students/{ids['F1000002']}/leave", data={"first_day": str(day), "reason": "Sick"})
+
+            def tap(uid, room, h, m=0, d=day):
+                clock["now"] = at(d, h, m)
+                return self.c.post("/api/scan", data={"uid": uid, "device": "t", "room": room}, headers=self.key).data.decode().strip()
+            self.assertTrue(tap("F1000001", "P1", 7, 25).startswith("IN|"))
+            self.assertTrue(tap("C4000004", "P1", 7, 26).startswith("IN|"))     # repeater accepted
+            self.assertTrue(tap("F1000003", "P1", 7, 27).endswith("Not your class"))  # exempt
+            sent.clear()
+            clock["now"] = at(day, 9, 5)
+            appmod.close_due_sessions()
+            import time as _t; _t.sleep(0.3)
+            summary = next(x for x in sent if "Class summary" in x[1])
+            self.assertIn("Came <b>2/2</b>", summary[1])
+            self.assertIn("Excused: Phy Two", summary[1])
+            with appmod.db() as conn:
+                st2 = conn.execute("SELECT status, note FROM class_attendance WHERE student_id = ?", (ids["F1000002"],)).fetchone()
+            self.assertEqual((st2["status"], st2["note"]), ("Excused", "Sick"))
+
+            # 1. lecturer logs in: own classes only, can mark, can't open admin pages
+            lc = appmod.app.test_client()
+            r = lc.post("/login", data={"username": "lect1", "password": "lecturer123"})
+            self.assertIn("/classes", r.headers["Location"])
+            self.assertIn(b"PH101", lc.get(f"/classes?date={day}").data)
+            self.assertEqual(lc.get("/students").status_code, 302)
+            self.assertEqual(lc.get("/settings").status_code, 302)
+            lc.post(f"/classes/{tid}/{day}/mark", data={"student_id": ids["F1000001"], "status": "Late"})
+            other = appmod.app.test_client()
+            other.post("/login", data={"username": "lect2", "password": "lecturer123"})
+            other.post(f"/classes/{tid}/{day}/mark", data={"student_id": ids["F1000001"], "status": "Absent"})
+            with appmod.db() as conn:
+                r1 = conn.execute("SELECT status, marked_by FROM class_attendance WHERE student_id = ? AND day = ?",
+                                  (ids["F1000001"], str(day))).fetchone()
+            self.assertEqual((r1["status"], r1["marked_by"]), ("Late", "LECT1"))  # lect2 was refused
+            self.assertNotIn(b"PH101", other.get(f"/classes?date={day}").data)
+
+            # 3. next Monday cancelled: taps refused, nobody absent
+            nxt = day + _td(days=7)
+            lc.post(f"/classes/{tid}/{nxt}/cancel", data={"reason": "Conference"})
+            self.assertTrue(tap("F1000001", "P1", 7, 25, nxt).endswith("Class cancelled"))
+            clock["now"] = at(nxt, 9, 5)
+            appmod.close_due_sessions()
+            with appmod.db() as conn:
+                self.assertIsNone(conn.execute("SELECT 1 FROM class_attendance WHERE day = ?", (str(nxt),)).fetchone())
+            # ... and the Monday after is moved to Tuesday 10:00 in room P9
+            n2 = day + _td(days=14)
+            lc.post(f"/classes/{tid}/{n2}/reschedule", data={"new_day": str(n2 + _td(days=1)), "start_time": "10:00",
+                                                              "end_time": "11:00", "room": "p9"})
+            self.assertTrue(tap("F1000001", "P1", 7, 25, n2).endswith("Class cancelled"))
+            self.assertTrue(tap("F1000001", "P9", 10, 2, n2 + _td(days=1)).startswith("IN|"))
+
+            # 4. eligibility (lecturer) + Excel
+            clock["now"] = at(n2 + _td(days=1), 12)
+            r = lc.get(f"/reports/eligibility?subject={sid}")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn(b"Phy One", r.data)
+            r = lc.get(f"/reports/eligibility.xlsx?subject={sid}")
+            from openpyxl import load_workbook
+            ws = load_workbook(_io.BytesIO(r.data)).active
+            vals = [c.value for row in ws.iter_rows() for c in row]
+            self.assertIn("Eligible", vals)
+
+            # 7. photo
+            img = Image.new("RGB", (600, 800), (200, 120, 90))
+            buf = _io.BytesIO(); img.save(buf, "PNG"); buf.seek(0)
+            self.c.post("/students/save", data={"id": ids["F1000001"], "uid": "F1000001", "name": "Phy One", "major": "Physics",
+                                                "year": "1", "chat_id": "901", "photo": (buf, "me.png")},
+                        content_type="multipart/form-data")
+            with appmod.app.test_request_context():
+                url = appmod.photo_url(ids["F1000001"])
+            r = appmod.app.test_client().get(url)
+            self.assertEqual((r.status_code, r.mimetype), (200, "image/jpeg"))
+            self.assertEqual(Image.open(_io.BytesIO(r.data)).size, (320, 320))
+            self.assertEqual(appmod.app.test_client().get(url.replace(url.split("/")[-1], "x" * 20 + ".jpg")).status_code, 404)
+            scans = appmod.app.test_client().get("/api/scans?room=P9").get_json()
+            self.assertTrue(scans and scans[0]["photo"])
+            self.assertEqual(appmod.app.test_client().get("/display?room=P9").status_code, 200)
+            self.assertIn("session", appmod.app.test_client().get("/api/room?room=P9").get_json())
+
+            # 8. Telegram /me
+            secret = setting("telegram_webhook_secret")
+            hook = lambda chat, text: appmod.app.test_client().post(f"/api/telegram/{secret}", json={  # noqa: E731
+                "message": {"chat": {"id": chat, "type": "private"}, "text": text}})
+            posts.clear()
+            hook(901, "/me")
+            self.assertTrue(posts and posts[-1][0] == "901" and "PH101" in posts[-1][1] and "%" in posts[-1][1])
+            hook(5555, "/start")
+            self.assertIn("5555", posts[-1][1])
+            self.assertEqual(appmod.app.test_client().post("/api/telegram/wrong", json={}).status_code, 404)
+
+            # 6. promote
+            self.c.post("/students/promote", data={"final_year": "4"})
+            with appmod.db() as conn:
+                self.assertEqual(conn.execute("SELECT year FROM students WHERE id = ?", (ids["F1000001"],)).fetchone()["year"], 2)
+            for page in ("/terms", "/timetable", f"/students/{ids['F1000002']}", "/account", f"/classes/{tid}/{day}"):
+                self.assertEqual(self.c.get(page).status_code, 200, page)
+        finally:
+            appmod._telegram_send_one, appmod.Settings.now, appmod.telegram_post = orig
+            set_settings(telegram_bot_token="", telegram_chat_id="")
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM subjects WHERE code = 'PH101'")
+                conn.execute("DELETE FROM students WHERE uid IN ('F1000001', 'F1000002', 'F1000003', 'C4000004')")
+                conn.execute("DELETE FROM terms")
+                conn.execute("DELETE FROM admins WHERE username IN ('lect1', 'lect2')")
+
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])

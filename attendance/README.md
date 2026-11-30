@@ -348,6 +348,41 @@ subject drops below the minimum (80% by default, checked once they have had 3 cl
 - Classes are closed within a minute whenever anyone opens a page or a reader scans, and at least once an hour
   by the Vercel schedule. Holidays are skipped. Removing a class from the timetable keeps its past attendance.
 
+## Running a term (lecturers, permissions, changes, exams)
+
+**Lecturer accounts.** Settings → Accounts → *Add an account* → role **Lecturer**. Then on Timetable, edit a
+subject and pick the **Lecturer account**. A lecturer logs in with the same login page and only sees **My classes**,
+**Exam eligibility** and History. On a class page they can:
+- check faces against the list (with photos) and **change a status** by hand: on time, late, absent or excused
+  (forgot the card, card shared, permission). Changes show "by Mr. Dara".
+- **Cancel this class** (nobody is marked absent) or **Reschedule** it to another date, time or room, just once.
+
+**Leave / permission.** On a student's page, *Add leave* with dates and a reason (sick, family, letter). Every class
+in those days becomes **Excused**, including ones already marked absent. Excused classes don't count against the
+80% (they are left out of the rate).
+
+**Make-up classes.** Timetable → Add class → *Only on this date*.
+
+**Repeaters and electives.** Timetable → click a subject → add students who also take it (a Year 3 student
+repeating a Year 2 subject, an elective from another major), or mark one **Exempt**.
+
+**Exam eligibility.** *Exam eligibility* shows each subject's students with classes, absences, excused and rate, and
+**Eligible / Not eligible** (80% by default, Settings → Class attendance). *Excel* gives one sheet per subject with a
+signature line, ready to print.
+
+**Terms.** *Terms* → add e.g. "2026–2027 Semester 1" with its first and last day. Rates, warnings and eligibility
+count per term, and outside a term no absences are counted. At the start of a new academic year, **Promote students
+to the next year** moves everyone up one year (students in the final year are not changed).
+
+**Photos (against card sharing).** Add a photo when editing a student. It shows on the class list, the gate display
+and the **classroom display**: open `/display?room=R201` on a screen or tablet in the room (the class page has a
+*Room display* button). Each tap shows the student's photo, so the lecturer sees if the face matches.
+
+**Telegram bot for students.** Settings → Telegram → **Connect bot commands** (once, after deploying). Students open
+your bot and send:
+- `/start` → the bot replies with their chat ID (to give to the office for their student record);
+- `/me` → their attendance in each subject this term, and whether they are below the minimum.
+
 ## Gate display (TV at the entrance)
 
 Open **Gate display** in the sidebar (or `https://<your-site>/display`) on a TV or monitor next to the reader and

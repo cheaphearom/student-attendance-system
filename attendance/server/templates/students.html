@@ -36,7 +36,7 @@
 <thead><tr><th>{{ _('Student') }}</th><th>{{ _('Major') }}</th><th>{{ _('Year') }}</th><th class="hide-sm">{{ _('Card UID') }}</th><th class="hide-sm">Telegram</th><th style="width:132px"></th></tr></thead>
 <tbody id="rows">{% for s in rows %}<tr data-major="{{ s.major or '' }}" data-year="{{ s.year or '' }}" data-q="{{ (s.name ~ ' ' ~ (s.student_code or '') ~ ' ' ~ s.uid)|lower }}">
 <td><div class="who"><span class="av" aria-hidden="true">{{ s.name[:1] }}</span><div><a class="plain-link" href="{{ url_for('student_detail', sid=s.id) }}">{{ s.name }}</a>{% if s.student_code %}<small>{{ s.student_code }}</small>{% endif %}</div></div></td>
-<td>{{ s.major or '—' }}</td><td>{{ s.year or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
+<td>{{ s.major or '—' }}{% set dn = depts.get((s.major or '')|trim|lower) %}{% if dn %}<small class="mute" style="display:block">{{ dn }}</small>{% endif %}</td><td>{{ s.year or '—' }}</td><td class="mono hide-sm" style="font-size:14px">{{ s.uid }}</td>
 <td class="hide-sm">{{ _('Yes') if s.chat_id else '—' }}</td>
 <td><div class="actions" style="gap:2px">
 <a class="icon-act" href="{{ url_for('student_detail', sid=s.id) }}" title="{{ _('View attendance') }}" aria-label="{{ _('View attendance') }} {{ s.name }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14l2.5 2.5L16 12"/></svg></a>

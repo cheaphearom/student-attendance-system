@@ -487,7 +487,7 @@ class AttendanceTest(unittest.TestCase):
             for uid, (name, chat) in people.items():
                 self.c.post("/students/save", data={"uid": uid, "name": name, "major": "Data Science" if "DS" in name else "Law",
                                                      "year": "3", "chat_id": chat})
-            r = self.c.post("/subjects/save", data={"code": "ds 301", "name": "Machine Learning", "major": "data science",
+            r = self.c.post("/subjects/save", data={"code": "ds 301", "name": "Machine Learning", "audience": "majors", "majors": "data science",
                                                     "year": "3", "lecturer": "Mr. Dara", "lecturer_chat_id": "-100lect"})
             self.assertEqual(r.status_code, 302)
             with appmod.db() as conn:
@@ -590,6 +590,102 @@ class AttendanceTest(unittest.TestCase):
             with appmod.db() as conn:
                 conn.execute("DELETE FROM subjects WHERE code = 'DS301'")
                 conn.execute("DELETE FROM students WHERE uid IN ('DA0001A1','DB0002B2','DC0003C3','DD0004D4')")
+
+    def test_departments(self):
+        """IT department = Software Engineering + Network Engineering. A subject for
+        the whole department, one for chosen majors, department Telegram chat."""
+        from datetime import date as _d, datetime as _dt, timedelta as _td
+        sent, photos = [], []
+        orig_send, orig_now, orig_photo, orig_post = (appmod._telegram_send_one, appmod.Settings.now,
+                                                      appmod.telegram_post_photo, appmod.telegram_post)
+
+        class R:
+            ok, status_code = True, 200
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
+        appmod.telegram_post_photo = lambda token, chat, png, caption, timeout=10: photos.append((chat, caption)) or R()
+        appmod.telegram_post = lambda token, chat, text, timeout=10: photos.append((chat, text)) or R()
+        tz = appmod.ZoneInfo("Asia/Phnom_Penh")
+        day = _d(2026, 11, 30) - _td(days=_d(2026, 11, 30).weekday()) + _td(days=2)   # a Wednesday
+        clock = {"now": _dt.combine(day, _dt.min.time(), tz).replace(hour=7)}
+        appmod.Settings.now = lambda self: clock["now"]
+        uids = {"5E000001": ("Sok SE", "Software Engineering"), "4E000002": ("Nita NE", "Network Engineering"),
+                "B1000003": ("Bopha Biz", "Banking")}
+        try:
+            self.login()
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100main", summary_sent_day="")
+            for uid, (name, major) in uids.items():
+                self.c.post("/students/save", data={"uid": uid, "name": name, "major": major, "year": "1"})
+            with appmod.db() as conn:
+                conn.execute("UPDATE students SET created_at = '2020-01-01T00:00:00' WHERE uid IN ('5E000001','4E000002','B1000003')")
+            r = self.c.post("/departments/save", data={"name": "IT", "chat_id": "-100it",
+                                                       "new_majors": "software engineering, Network Engineering"})
+            self.assertEqual(r.status_code, 302)
+            with appmod.db() as conn:
+                it = conn.execute("SELECT id FROM departments WHERE name = 'IT'").fetchone()["id"]
+                self.assertEqual(appmod.dept_map(conn)["software engineering"]["name"], "IT")
+            self.c.post("/subjects/save", data={"code": "IT101", "name": "Programming Fundamentals", "year": "1",
+                                                "audience": "dept", "department_id": it})
+            self.c.post("/subjects/save", data={"code": "NE101", "name": "Routing Basics", "year": "1",
+                                                "audience": "majors", "majors": "Network Engineering"})
+            with appmod.db() as conn:
+                ids = {r["code"]: r["id"] for r in conn.execute("SELECT id, code FROM subjects WHERE code IN ('IT101','NE101')").fetchall()}
+            self.c.post("/timetable/save", data={"subject_id": ids["IT101"], "weekday": day.weekday(), "start_time": "07:30",
+                                                 "end_time": "09:00", "room": "IT1"})
+            self.c.post("/timetable/save", data={"subject_id": ids["NE101"], "weekday": day.weekday(), "start_time": "07:30",
+                                                 "end_time": "09:00", "room": "NE1"})
+            with appmod.db() as conn:
+                conn.execute("UPDATE timetable SET created_at = '2020-01-01T00:00:00' WHERE subject_id IN (?, ?)",
+                             (ids["IT101"], ids["NE101"]))
+
+            def tap(uid, room):
+                return self.c.post("/api/scan", data={"uid": uid, "device": "t", "room": room},
+                                   headers=self.key).data.decode().strip().split("|")
+            clock["now"] = clock["now"].replace(hour=7, minute=25)
+            self.assertEqual(tap("5E000001", "IT1")[0], "IN")          # IT student, IT-wide subject
+            self.assertEqual(tap("B1000003", "IT1")[2], "Not your class")
+            self.assertEqual(tap("5E000001", "NE1")[2], "Not your class")  # NE only
+            self.assertEqual(tap("4E000002", "NE1")[0], "IN")
+            self.scan("5E000001"); self.scan("B1000003")             # gate check-ins for the daily summary
+
+            r = self.c.get(f"/classes?date={day}")
+            self.assertIn("All of IT, Year 1", r.data.decode())
+            self.assertIn("Network Engineering, Year 1", r.data.decode())
+            self.assertIn(b"IT \xc2\xb7 Software Engineering", self.c.get(f"/history?date={day}").data)  # grouped by department
+            self.assertEqual(self.c.get("/departments").status_code, 200)
+
+            sent.clear()
+            clock["now"] = clock["now"].replace(hour=9, minute=5)
+            appmod.close_due_sessions()
+            import time as _t; _t.sleep(0.3)
+            summaries = [x for x in sent if "Class summary" in x[1]]
+            self.assertEqual(sorted(x[0] for x in summaries), ["-100it", "-100it"])   # department chat, not main
+            it101 = next(x for x in summaries if "IT101" in x[1])
+            self.assertIn("Came <b>1/2</b>", it101[1])                # Sok came, Nita absent; Banking not counted
+
+            photos.clear()
+            self.assertEqual(appmod.send_daily_summary(force=True), "sent")
+            chats = [c for c, _x in photos]
+            self.assertIn("-100main", chats)
+            self.assertIn("-100it", chats)
+            it_text = next(x for c, x in photos if c == "-100it")
+            self.assertIn("Daily attendance · IT", it_text)
+            self.assertNotIn("Bopha", it_text)                          # Banking isn't in IT
+            main_text = next(x for c, x in photos if c == "-100main")
+            self.assertIn("Banking, Year 1", main_text)                 # main channel: everyone
+
+            # deleting the department keeps majors and students
+            self.c.post(f"/departments/{it}/delete")
+            with appmod.db() as conn:
+                self.assertEqual(appmod.dept_map(conn), {})
+                self.assertIsNotNone(conn.execute("SELECT 1 FROM majors WHERE name = 'Network Engineering'").fetchone())
+        finally:
+            appmod._telegram_send_one, appmod.Settings.now = orig_send, orig_now
+            appmod.telegram_post_photo, appmod.telegram_post = orig_photo, orig_post
+            set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM subjects WHERE code IN ('IT101', 'NE101')")
+                conn.execute("DELETE FROM students WHERE uid IN ('5E000001','4E000002','B1000003')")
+                conn.execute("DELETE FROM departments")
 
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")

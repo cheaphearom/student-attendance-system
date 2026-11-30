@@ -299,13 +299,26 @@ Days when nobody scanned (weekends, holidays) are skipped. **Send summary now** 
 After 5 wrong passwords for one username within 15 minutes, that username is locked for 5 minutes (30 wrong attempts
 from one IP address locks that address). The lock is stored in the database, so it works on Vercel too.
 
+## Departments (faculties)
+
+Majors can be grouped into departments, e.g. **IT**: Software Engineering, Network Engineering, Information
+Technology. Open **Departments → Add department**, give it a name, tick its majors (or type new ones), and
+optionally a Telegram chat ID for that department. A student only needs a major; the department follows from it.
+
+- **Subjects** (Timetable) are for a **whole department** (e.g. *Database Systems: all of IT, Year 2*), for
+  **chosen majors** (e.g. *Routing and Switching: Network Engineering, Year 2*), or for everyone.
+- Today, History and the daily summary group students as *IT · Software Engineering, Year 2*.
+- **Telegram:** a department with a chat ID gets its own daily summary (only its students) and the class
+  summaries of its subjects. The main channel still gets the whole university's daily summary.
+  Class summaries go to the lecturer's chat if set, else the department chat, else the main channel.
+
 ## Class attendance (a reader in each classroom)
 
 The gate reader records when a student arrives at and leaves the campus. Class attendance is separate: it records
 which **classes** each student attends.
 
-1. **Timetable → Add subject**: code, name, which major and year take it (empty = all), lecturer, and optionally the
-   lecturer's Telegram chat ID.
+1. **Timetable → Add subject**: code, name, who takes it (a whole department, chosen majors, or everyone) and the
+   year, lecturer, and optionally the lecturer's Telegram chat ID.
 2. **Timetable → Add class**: subject, day of the week, start and end time, and room (e.g. `R201`). It repeats every
    week. Two classes can't be in the same room at the same time.
 3. In each classroom ESP32, set `ROOM` to that room name (`const char *ROOM = "R201";`). Leave the gate reader's

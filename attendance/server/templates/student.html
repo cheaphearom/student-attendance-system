@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% block title %}{{ st.name }}{% endblock %}{% block body %}
 <a class="back" href="{{ url_for('students') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>{{ _('All students') }}</a>
 <div class="page-h">
-<div class="who big"><span class="av" aria-hidden="true">{{ st.name[:1] }}</span><div><h1>{{ st.name }}</h1>
+<div class="who big">{% if photo %}<img class="av photo" src="{{ photo }}" alt="" width="64" height="64">{% else %}<span class="av" aria-hidden="true">{{ st.name[:1] }}</span>{% endif %}<div><h1>{{ st.name }}</h1>
 <p class="meta">{% if st.student_code %}<span>{{ st.student_code }}</span>{% endif %}{% if study %}<span>{{ study }}</span>{% endif %}<span class="mono">{{ st.uid }}</span>{% if st.chat_id %}<span>Telegram ✓</span>{% endif %}</p></div></div>
 <div class="row">
 <div class="month-nav">
@@ -10,7 +10,8 @@
 {% if next_m %}<a class="icon-btn" href="{{ url_for('student_detail', sid=st.id, month=next_m) }}" aria-label="{{ _('Next month') }}" title="{{ _('Next month') }}"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>{% else %}<span class="icon-btn disabled" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>{% endif %}
 </div>
 {% if cur_m != this_m %}<a class="btn ghost" href="{{ url_for('student_detail', sid=st.id) }}">{{ _('This month') }}</a>{% endif %}
-<button type="button" class="ghost" onclick='openStudent({{ {"id": st.id, "uid": st.uid, "name": st.name, "student_code": st.student_code or "", "major": st.major or "", "year": st.year or "", "chat_id": st.chat_id or ""}|tojson }})'>{{ _('Edit') }}</button>
+{% if g.admin %}<button type="button" class="ghost" onclick="document.getElementById('leave-dlg').showModal()">{{ _('Add leave') }}</button>{% endif %}
+{% if g.admin %}<button type="button" class="ghost" onclick='openStudent({{ {"id": st.id, "uid": st.uid, "name": st.name, "student_code": st.student_code or "", "major": st.major or "", "year": st.year or "", "chat_id": st.chat_id or ""}|tojson }})'>{{ _('Edit') }}</button>{% endif %}
 </div></div>
 
 <section class="kpis">
@@ -28,13 +29,13 @@
 </section>
 
 {% if subjects %}<div class="panel" style="margin-bottom:22px">
-<div class="panel-h"><h2>{{ _('Classes this term') }}</h2><span class="mute" style="font-size:13px">{{ _('Minimum') }} {{ cfg.class_min_percent }}%</span></div>
+<div class="panel-h"><h2>{{ _('Classes this term') }}{% if term %} · {{ term.name }}{% endif %}</h2><span class="mute" style="font-size:13px">{{ _('Minimum') }} {{ cfg.class_min_percent }}%</span></div>
 {% if subjects %}<div class="tw"><table>
-<thead><tr><th>{{ _('Subject') }}</th><th>{{ _('Classes') }}</th><th>{{ _('On time') }}</th><th>{{ _('Late') }}</th><th>{{ _('Absent') }}</th><th style="min-width:160px">{{ _('Attendance rate') }}</th></tr></thead>
+<thead><tr><th>{{ _('Subject') }}</th><th>{{ _('Classes') }}</th><th>{{ _('On time') }}</th><th>{{ _('Late') }}</th><th>{{ _('Absent') }}</th><th class="hide-sm">{{ _('Excused') }}</th><th style="min-width:160px">{{ _('Attendance rate') }}</th></tr></thead>
 <tbody>{% for s in subjects %}{% set low = s.held >= 3 and s.pct < cfg.int('class_min_percent') %}<tr>
-<td><b>{{ s.code }}</b> {{ s.name }}</td><td class="num">{{ s.held }}</td><td class="num">{{ s.present }}</td><td class="num">{{ s.late }}</td><td class="num">{{ s.absent }}</td>
-<td><span class="num" style="font-weight:600;{{ 'color:var(--bad)' if low }}">{{ s.pct }}%</span>{% if low %} <span class="pill p-Absent">{{ _('Below minimum') }}</span>{% endif %}
-<div class="meter" style="margin-top:6px;height:6px"><span class="s-ok" style="width:{{ 100 * s.present / s.held }}%"></span><span class="s-late" style="width:{{ 100 * s.late / s.held }}%"></span></div></td>
+<td><b>{{ s.code }}</b> {{ s.name }}</td><td class="num">{{ s.held }}</td><td class="num">{{ s.present }}</td><td class="num">{{ s.late }}</td><td class="num">{{ s.absent }}</td><td class="num hide-sm">{{ s.excused }}</td>
+<td><span class="num" style="font-weight:600;{{ 'color:var(--bad)' if low }}">{{ s.pct if s.pct is not none else '—' }}{{ '%' if s.pct is not none }}</span>{% if low %} <span class="pill p-Absent">{{ _('Below minimum') }}</span>{% endif %}
+{% if s.held %}<div class="meter" style="margin-top:6px;height:6px"><span class="s-ok" style="width:{{ 100 * s.present / s.held }}%"></span><span class="s-late" style="width:{{ 100 * s.late / s.held }}%"></span></div>{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="empty-state">{{ _('No class attendance yet.') }}</p>{% endif %}
 </div>
@@ -62,8 +63,21 @@
 </div>
 </div>
 
+{% if leaves or g.admin %}<div class="panel" style="margin-top:22px"><div class="panel-h"><h2>{{ _('Leave and permission') }}</h2><span class="badge num">{{ leaves|length }}</span></div>
+{% if leaves %}<ul class="daylist">{% for l in leaves %}<li><div><b class="num">{{ l.first_day }}{% if l.last_day != l.first_day %} → {{ l.last_day }}{% endif %}</b><small>{{ l.reason or '—' }} · {{ _('by {u}', u=l.created_by) }}</small></div>
+{% if g.admin %}<form method="post" action="{{ url_for('delete_leave', lid=l.id) }}" data-confirm-title="{{ _('Remove this leave?') }}" data-confirm="{{ _('Excused classes in these days become absent again.') }}" data-confirm-button="{{ _('Remove') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _("No leave. Classes missed with permission (sick, family, letter) are marked excused and don't count against the minimum.") }}</p>{% endif %}
+</div>{% endif %}
+
+{% if g.admin %}<dialog class="modal sm" id="leave-dlg" aria-labelledby="lv-title"><form method="post" action="{{ url_for('add_leave', sid=st.id) }}">
+<div class="m-h"><div><h2 id="lv-title">{{ _('Add leave') }}</h2><p>{{ _('All classes in these days are excused, including ones already marked absent.') }}</p></div></div>
+<div class="m-b"><div class="f2"><div><label for="lv-a">{{ _('First day') }}</label><input id="lv-a" type="date" name="first_day" required></div>
+<div><label for="lv-b">{{ _('Last day') }}</label><input id="lv-b" type="date" name="last_day"></div>
+<div class="full"><label for="lv-r">{{ _('Reason') }}</label><input id="lv-r" name="reason" placeholder="{{ _("e.g. sick, with a doctor's letter") }}"></div></div></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Save') }}</button></div></form></dialog>{% endif %}
+
 <dialog class="modal" id="student-dlg" aria-labelledby="sd-title">
-<form method="post" action="{{ url_for('save_student') }}">
+<form method="post" action="{{ url_for('save_student') }}" enctype="multipart/form-data">
 <div class="m-h"><div><h2 id="sd-title">{{ _('Edit student') }}</h2><p id="sd-sub">{{ st.name }}</p></div>
 <button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <div class="m-b"><input type="hidden" name="id" id="sd-id"><input type="hidden" name="next" value="{{ request.path }}">
@@ -74,6 +88,7 @@
 <div><label for="sd-major">{{ _('Major') }}</label><input id="sd-major" name="major"></div>
 <div><label for="sd-year">{{ _('Year') }}</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select></div>
 <div class="full"><label for="sd-chat">{{ _("Student's Telegram chat ID") }}</label><input id="sd-chat" name="chat_id" placeholder="{{ _('Optional') }}"></div>
+<div class="full"><label for="sd-photo">{{ _('Photo') }}</label><input id="sd-photo" type="file" name="photo" accept="image/*"><div class="hint">{{ _('Shown on the displays and the class list, so lecturers can check who tapped.') }}</div></div>
 </div></div>
 <div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Save changes') }}</button></div>
 </form></dialog>

@@ -19,7 +19,7 @@
 <div><label for="c-open">{{ _('Tap opens (minutes before start)') }}</label><input id="c-open" name="class_open_before" type="number" min="0" max="120" value="{{ cfg.class_open_before }}"></div>
 <div><label for="c-late">{{ _('Late after (minutes after start)') }}</label><input id="c-late" name="class_late_minutes" type="number" min="0" max="180" value="{{ cfg.class_late_minutes }}"></div>
 <div><label for="c-min">{{ _('Minimum attendance (%)') }}</label><input id="c-min" name="class_min_percent" type="number" min="0" max="100" value="{{ cfg.class_min_percent }}"></div>
-<div><label for="c-term">{{ _('Term starts') }}</label><input id="c-term" name="term_start" type="date" value="{{ cfg.term_start }}"><div class="hint">{{ _('Rates count from this day. Set it each new term.') }}</div></div>
+<div><label for="c-term">{{ _('Term starts') }}</label><input id="c-term" name="term_start" type="date" value="{{ cfg.term_start }}"><div class="hint">{{ _('Only used when no terms are set up.') }} <a href="{{ url_for('terms') }}">{{ _('Terms') }}</a></div></div>
 </div>
 <p class="hint">{{ _('The gate check-in above still works on its own. Classroom readers send their room name.') }}</p>
 <button>{{ _('Save') }}</button></form></div></div>
@@ -32,6 +32,9 @@
 <div class="field"><label for="chat">{{ _('Lecturer or department group chat ID') }}</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
 <div class="row"><button>{{ _('Save') }}</button></div></form>
 <form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">{{ _('Send test message') }}</button></form>
+<div class="sub-sec"><h3>{{ _('Bot commands for students') }}</h3>
+<p class="mute" style="margin:0 0 10px">{{ _('Students open your bot and send /me to see their own attendance, or /start to get their chat ID. Click once after deploying (needs the public https address).') }}</p>
+<form method="post" action="{{ url_for('connect_bot') }}"><button class="ghost">{{ _('Connect bot commands') }}</button></form></div>
 <div class="sub-sec">
 <h3>{{ _('Daily summary') }}</h3>
 <form method="post" action="{{ url_for('save_summary') }}">
@@ -55,13 +58,15 @@
 <button type="button" class="ghost" onclick="document.getElementById('apikey').value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b%56]).join('')">{{ _('New key') }}</button>
 <button>{{ _('Save') }}</button></div></form></div></div>
 
-<div class="panel" id="admins"><div class="panel-h"><h2>{{ _('Admins') }}</h2></div>
-<table><tbody>{% for a in admins %}<tr><td>{{ a.username }}{% if a.id == g.admin.id %} <span class="mute">{{ _('(you)') }}</span>{% endif %}</td><td class="mute">{{ _('Since {d}', d=a.created_at[:10]) }}</td>
+<div class="panel" id="admins"><div class="panel-h"><h2>{{ _('Accounts') }}</h2></div>
+<table><tbody>{% for a in admins %}<tr><td><b>{{ a.full_name or a.username }}</b>{% if a.full_name %} <span class="mute">{{ a.username }}</span>{% endif %}{% if a.id == g.admin.id %} <span class="mute">{{ _('(you)') }}</span>{% endif %}<br><span class="tag">{{ _('Lecturer') if a.role == 'lecturer' else _('Administrator') }}</span></td><td class="mute">{{ _('Since {d}', d=a.created_at[:10]) }}</td>
 <td>{% if a.id != g.admin.id %}<div class="actions"><form method="post" action="{{ url_for('delete_admin', aid=a.id) }}" data-confirm-title="{{ _('Remove admin {u}?', u=a.username) }}" data-confirm="{{ _('They will no longer be able to log in.') }}" data-confirm-button="{{ _('Remove') }}"><button class="link-danger">{{ _('Remove') }}</button></form></div>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <div class="panel-b" style="border-top:1px solid var(--line-2)">
 <form method="post" action="{{ url_for('add_admin') }}">
-<label>{{ _('Add an admin') }}</label>
-<div class="row"><div class="grow"><input name="username" placeholder="{{ _('Username') }}" required autocomplete="off" aria-label="{{ _('Add an admin') }}: {{ _('Username') }}"></div>
+<label>{{ _('Add an account') }}</label>
+<div class="row" style="margin-bottom:8px"><select name="role" aria-label="{{ _('Role') }}" style="width:auto"><option value="lecturer">{{ _('Lecturer') }}</option><option value="admin">{{ _('Administrator') }}</option></select>
+<div class="grow"><input name="full_name" placeholder="{{ _('Full name, e.g. Mr. Dara') }}" aria-label="{{ _('Full name') }}"></div></div>
+<div class="row"><div class="grow"><input name="username" placeholder="{{ _('Username') }}" required autocomplete="off" aria-label="{{ _('Add an account') }}: {{ _('Username') }}"></div>
 <div class="grow"><input type="password" name="password" placeholder="{{ _('Password, 8+ characters') }}" required minlength="8" autocomplete="new-password" aria-label="{{ _('Add an admin') }}: {{ _('Password') }}"></div>
 <button>{{ _('Add') }}</button></div></form>
 <form method="post" action="{{ url_for('change_password') }}" style="margin-top:18px">

@@ -3,8 +3,8 @@
 -- Keeps your admins and settings (Telegram, device key ...). Times are Cambodia time.
 
 -- 1) Clear everything except admins and settings
-TRUNCATE class_closed, class_attendance, timetable, subjects, attendance, scans, holidays, students,
-  majors, departments RESTART IDENTITY CASCADE;
+TRUNCATE class_closed, class_cancel, class_attendance, timetable, subject_students, subjects, leaves,
+  student_photos, terms, attendance, scans, holidays, students, majors, departments RESTART IDENTITY CASCADE;
 UPDATE settings SET value = '' WHERE key IN ('summary_sent_day', 'term_start');
 
 -- 2) Departments and their majors
@@ -39,6 +39,22 @@ INSERT INTO subjects (code, name, lecturer, lecturer_chat_id, year, department_i
   ('SE202', 'Web Programming',         'Ms. Sophy', NULL, 2, NULL, 'Software Engineering|Information Technology', '2026-01-01T00:00:00'),
   ('NE203', 'Routing and Switching',   'Mr. Rith',  NULL, 2, NULL, 'Network Engineering',                         '2026-01-01T00:00:00'),
   ('BA101', 'Principles of Marketing', 'Mr. Vibol', NULL, 1, 2,    NULL,                                          '2026-01-01T00:00:00');
+
+-- 4b) A lecturer login for IT201:  username  dara   password  lecturer123
+--     (change the password in My account, or delete the account in Settings, before real use)
+INSERT INTO admins (username, password_hash, created_at, role, full_name)
+VALUES ('dara', 'scrypt:32768:8:1$DCXq4xxA53KxzujS$958faffe16104c6a1f851fb9d79d39e843da6964a2a3d81e95621686a81a9d8ff2ccc3063f6a5137364d34ad6b955d024028305082fe1565db3a5452b2de6ee3', '2026-01-01T00:00:00', 'lecturer', 'Mr. Dara')
+ON CONFLICT (username) DO NOTHING;
+UPDATE subjects SET lecturer_id = (SELECT id FROM admins WHERE username = 'dara') WHERE code = 'IT201';
+
+-- 4c) The current term: from 60 days ago to 90 days ahead
+INSERT INTO terms (name, start_day, end_day, created_at)
+SELECT 'Semester 1', to_char((now() AT TIME ZONE 'Asia/Phnom_Penh')::date - 60, 'YYYY-MM-DD'),
+       to_char((now() AT TIME ZONE 'Asia/Phnom_Penh')::date + 90, 'YYYY-MM-DD'), '2026-01-01T00:00:00';
+
+-- 4d) Bora (IT, Year 2) repeats BA101, a Year 1 Business subject
+INSERT INTO subject_students (subject_id, student_id, mode)
+SELECT s.id, st.id, 'add' FROM subjects s, students st WHERE s.code = 'BA101' AND st.student_code = 'IT24001';
 
 -- 5) Timetable: the same classes every day of the week, so you can test on any day.
 --    created_at = now, so classes that already started today don't send a summary.
@@ -97,12 +113,23 @@ CROSS JOIN LATERAL (SELECT CASE
     WHEN st.student_code = 'IT24001' THEN 'Late'
     ELSE 'Present' END AS status) x;
 
+-- 8b) Sreyneang was sick 3 days ago: leave -> that class is Excused (doesn't count against her)
+INSERT INTO leaves (student_id, first_day, last_day, reason, created_by, created_at)
+SELECT id, to_char((now() AT TIME ZONE 'Asia/Phnom_Penh')::date - 3, 'YYYY-MM-DD'),
+       to_char((now() AT TIME ZONE 'Asia/Phnom_Penh')::date - 3, 'YYYY-MM-DD'), 'Sick (doctor''s letter)', 'admin',
+       '2026-01-01T00:00:00'
+FROM students WHERE student_code = 'SE24003';
+UPDATE class_attendance SET status = 'Excused', time = NULL, note = 'Sick (doctor''s letter)'
+WHERE student_id = (SELECT id FROM students WHERE student_code = 'SE24003')
+  AND day = to_char((now() AT TIME ZONE 'Asia/Phnom_Penh')::date - 3, 'YYYY-MM-DD');
+
 INSERT INTO class_closed (timetable_id, day, closed_at)
 SELECT DISTINCT timetable_id, day, day || 'T23:00:00' FROM class_attendance;
 
--- Check: should show 2 departments, 10 students, 4 subjects, 43 classes a week, 60 class records
+-- Check: should show 2 departments, 10 students, 4 subjects, 43 classes a week, 60 class records, 1 term
 SELECT (SELECT COUNT(*) FROM departments) AS departments,
        (SELECT COUNT(*) FROM students) AS students,
        (SELECT COUNT(*) FROM subjects) AS subjects,
        (SELECT COUNT(*) FROM timetable) AS classes_a_week,
-       (SELECT COUNT(*) FROM class_attendance) AS class_records;
+       (SELECT COUNT(*) FROM class_attendance) AS class_records,
+       (SELECT COUNT(*) FROM terms) AS terms;

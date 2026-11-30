@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="{{ 'km' if g.get('lang') == 'km' else 'en' }}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ _('Gate display') }} – {{ school }}</title>
+<title>{{ (_('Room') ~ ' ' ~ room) if room else _('Gate display') }} – {{ school }}</title>
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -9,7 +9,7 @@
 </head>
 <body class="gate">
 <header class="g-top">
-<div class="g-brand"><img src="{{ url_for('static', filename='logo.png') }}" alt="" width="52" height="52"><div><b>{{ school }}</b><span>{{ _('Attendance') }}</span></div></div>
+<div class="g-brand"><img src="{{ url_for('static', filename='logo.png') }}" alt="" width="52" height="52"><div><b>{{ school }}</b><span>{% if room %}{{ _('Room') }} {{ room }}{% else %}{{ _('Attendance') }}{% endif %}</span></div></div>
 <div class="g-clock"><b id="g-time" class="num">--:--</b><span id="g-date"></span></div>
 <div class="g-tools">
 <div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
@@ -34,11 +34,12 @@
 </section>
 
 <aside class="g-side">
+{% if room %}<div class="g-session" id="g-session"><span>{{ _('No class now') }}</span></div>{% endif %}
 <div class="g-stats">
-<div class="g-stat s-blue"><span>{{ _('Arrived') }}</span><b class="num"><em id="s-arrived">0</em><small> / <em id="s-total">0</em></small></b></div>
+<div class="g-stat s-blue"><span>{{ _('In class') if room else _('Arrived') }}</span><b class="num"><em id="s-arrived">0</em><small> / <em id="s-total">0</em></small></b></div>
 <div class="g-stat s-green"><span>{{ _('On time') }}</span><b class="num" id="s-present">0</b></div>
 <div class="g-stat s-amber"><span>{{ _('Late') }}</span><b class="num" id="s-late">0</b></div>
-<div class="g-stat s-red"><span>{{ _('Absent') }}</span><b class="num" id="s-absent">0</b></div>
+<div class="g-stat s-red"><span>{{ _('Not yet') if room else _('Absent') }}</span><b class="num" id="s-absent">0</b></div>
 </div>
 <div class="g-recent">
 <h2>{{ _('Recent') }}</h2>
@@ -51,7 +52,10 @@
 const L = {{ {'Welcome': _('Welcome'), 'Goodbye': _('Goodbye'), 'Hello': _('Hello'), 'On time': _('On time'), 'Late': _('Late'),
   'Left at {t}': _('Left at {t}'), 'Already scanned': _('Already scanned'), 'Unknown card': _('Unknown card'),
   'Please see the office': _('Please see the office'), 'Holiday: {name}': _('Holiday: {name}'),
-  'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied')}|tojson }};
+  'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied'), 'Not your class': _('Not your class'),
+  'No class now': _('No class now'), 'Late after {t}': _('Late after {t}')}|tojson }};
+const ROOM = {{ room|tojson }};
+const Q = ROOM ? '?room=' + encodeURIComponent(ROOM) : '';
 const TZ = {{ cfg.timezone|tojson }}, LOCALE = {{ ('km-KH' if g.get('lang') == 'km' else 'en-GB')|tojson }};
 const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SHOW_MS = 6000;
@@ -75,6 +79,15 @@ function rollTo(el, to){
 }
 async function loadSummary(){
   try {
+    if (ROOM) {
+      const r = await (await fetch('{{ url_for('api_room') }}' + Q, {cache:'no-store'})).json(), s = r.session;
+      $('g-session').innerHTML = s ? `<b>${esc(s.code)} · ${esc(s.subject)}</b><span>${esc(s.start)}–${esc(s.end)}${s.lecturer ? ' · ' + esc(s.lecturer) : ''}</span><small>${esc(s.group)} · ${esc(L['Late after {t}'].replace('{t}', s.late_after))}</small>`
+                               : `<span>${esc(L['No class now'])}</span>`;
+      const came = s ? s.present + s.late : 0, exp = s ? s.expected : 0;
+      const v = {arrived: came, total: exp, present: s ? s.present : 0, late: s ? s.late : 0, absent: Math.max(exp - came, 0)};
+      for (const k in v) rollTo($('s-' + k), v[k]);
+      return;
+    }
     const c = await (await fetch('{{ url_for('api_summary') }}', {cache:'no-store'})).json();
     for (const k of ['arrived','total','present','late','absent']) rollTo($('s-' + k), c[k]);
     const h = $('holiday'); h.hidden = !c.holiday; if (c.holiday) h.textContent = L['Holiday: {name}'].replace('{name}', c.holiday);
@@ -84,11 +97,12 @@ async function loadSummary(){
 /* one scan -> what the big card says */
 function describe(s){
   const name = s.name || L['Unknown card'];
+  if (s.result === 'DENY' && s.registered) return {cls:'c-red', hello:'', name, status:L['Not your class'], initial:name[0], photo:s.photo};
   if (s.result === 'DENY') return {cls:'c-red', hello:'', name:L['Unknown card'], status:L['Please see the office'], initial:'!'};
-  if (s.result === 'OUT') return {cls:'c-blue', hello:L['Goodbye'], name, status:L['Left at {t}'].replace('{t}', s.time.slice(0,5)), initial:name[0]};
-  if (s.result === 'INFO') return {cls:'c-slate', hello:L['Hello'], name, status:L['Already scanned'], initial:name[0]};
+  if (s.result === 'OUT') return {cls:'c-blue', hello:L['Goodbye'], name, status:L['Left at {t}'].replace('{t}', s.time.slice(0,5)), initial:name[0], photo:s.photo};
+  if (s.result === 'INFO') return {cls:'c-slate', hello:L['Hello'], name, status:L['Already scanned'], initial:name[0], photo:s.photo};
   const late = s.status === 'Late';
-  return {cls: late ? 'c-amber' : 'c-green', hello:L['Welcome'], name, status:(late ? L['Late'] : L['On time']) + ' · ' + s.time.slice(0,5), initial:name[0]};
+  return {cls: late ? 'c-amber' : 'c-green', hello:L['Welcome'], name, status:(late ? L['Late'] : L['On time']) + ' · ' + s.time.slice(0,5), initial:name[0], photo:s.photo};
 }
 
 let queue = [], showing = false, hideTimer = null;
@@ -97,7 +111,8 @@ function showNext(){
   showing = true;
   const d = describe(queue.shift()), card = $('card');
   card.className = 'g-card ' + d.cls;
-  $('c-av').textContent = d.initial; $('c-hello').textContent = d.hello; $('c-name').textContent = d.name; $('c-status').textContent = d.status;
+  if (d.photo) { $('c-av').innerHTML = `<img src="${esc(d.photo)}" alt="">`; $('c-av').classList.add('has-photo'); }
+  else { $('c-av').textContent = d.initial; $('c-av').classList.remove('has-photo'); } $('c-hello').textContent = d.hello; $('c-name').textContent = d.name; $('c-status').textContent = d.status;
   $('idle').hidden = true; card.hidden = false;
   if (!REDUCED) { card.classList.remove('in'); void card.offsetWidth; card.classList.add('in'); }
   const bar = $('c-bar'), ms = queue.length ? 3500 : SHOW_MS;   // faster when a queue is waiting
@@ -110,7 +125,7 @@ const LABEL = {IN:L['In'], OUT:L['Out'], INFO:L['Again'], DENY:L['Denied']};
 let seen = null;
 async function poll(){
   try {
-    const data = await (await fetch('{{ url_for('api_scans') }}', {cache:'no-store'})).json();
+    const data = await (await fetch('{{ url_for('api_scans') }}' + Q, {cache:'no-store'})).json();
     const ids = new Set(data.map(s => s.id));
     if (seen !== null) {
       const fresh = data.filter(s => !seen.has(s.id)).reverse();   // oldest first

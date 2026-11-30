@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block title %}{{ _('Classes') }}{% endblock %}{% block body %}
-<div class="page-h"><div><h1>{{ _('Classes') }}</h1><p>{{ day_label }}{% if is_today %} · {{ _('Today') }}{% endif %}</p></div>
+<div class="page-h"><div><h1>{{ _('My classes') if g.lecturer else _('Classes') }}</h1><p>{{ day_label }}{% if is_today %} · {{ _('Today') }}{% endif %}{% if term %} · {{ term.name }}{% endif %}</p></div>
 <div class="row">
 <form class="row" method="get" action="{{ url_for('classes_today') }}"><input type="date" name="date" value="{{ day }}" aria-label="{{ _('Date') }}" onchange="this.form.submit()"></form>
 {% if not is_today %}<a class="btn ghost" href="{{ url_for('classes_today') }}">{{ _('Today') }}</a>{% endif %}
@@ -16,7 +16,7 @@
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
 <p class="kpi-v num">{{ tot.late }}</p><p class="kpi-d">{{ _('Late after start + {m} min', m=cfg.int('class_late_minutes')) }}</p></div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
-<p class="kpi-v num">{{ tot.absent }}</p><p class="kpi-d">{{ _('counted when a class ends') }}</p></div>
+<p class="kpi-v num">{{ tot.absent }}</p><p class="kpi-d">{% if tot.excused %}{{ _('{n} excused', n=tot.excused) }}{% else %}{{ _('counted when a class ends') }}{% endif %}</p></div>
 </section>
 
 <div class="layout">
@@ -25,14 +25,14 @@
 {% if sessions %}<div class="tw"><table class="sessions">
 <thead><tr><th>{{ _('Time') }}</th><th>{{ _('Subject') }}</th><th>{{ _('Room') }}</th><th class="hide-sm">{{ _('Class group') }}</th><th>{{ _('Came') }}</th><th>{{ _('Status') }}</th></tr></thead>
 <tbody>{% for x in sessions %}{% set c = x.c %}{% set came = x.present + x.late %}
-<tr class="click" onclick="location.href='{{ url_for('class_session', tid=c.id, day=day) }}'">
+<tr class="click{{ ' cancelled' if x.state == 'cancelled' }}" onclick="location.href='{{ url_for('class_session', tid=c.id, day=day) }}'">
 <td class="num nowrap"><b>{{ c.start_time }}</b><small class="mute"> – {{ c.end_time }}</small></td>
-<td><a class="plain-link" href="{{ url_for('class_session', tid=c.id, day=day) }}"><b>{{ c.code }}</b> {{ c.subject }}</a>{% if c.lecturer %}<small class="mute" style="display:block">{{ c.lecturer }}</small>{% endif %}</td>
+<td><a class="plain-link" href="{{ url_for('class_session', tid=c.id, day=day) }}"><b>{{ c.code }}</b> {{ c.subject }}</a>{% if c.on_day %} <span class="tag">{{ _('Make-up') }}</span>{% endif %}<small class="mute" style="display:block">{{ c.lecturer or '' }}{% if x.state == 'cancelled' and c.cancel_reason %} · {{ c.cancel_reason }}{% endif %}</small></td>
 <td><span class="room">{{ c.room }}</span></td>
 <td class="hide-sm">{{ x.group }}</td>
 <td style="min-width:120px"><span class="num"><b>{{ came }}</b>/{{ x.expected }}</span>
 <div class="meter" style="margin-top:6px;height:6px"><span class="s-ok" style="width:{{ (100 * x.present / x.expected) if x.expected else 0 }}%"></span><span class="s-late" style="width:{{ (100 * x.late / x.expected) if x.expected else 0 }}%"></span><span class="s-bad" style="width:{{ (100 * x.absent / x.expected) if x.expected else 0 }}%"></span></div></td>
-<td><span class="pill p-{{ x.state }}">{{ _({'live':'Live','upcoming':'Upcoming','done':'Finished'}[x.state]) }}</span></td>
+<td><span class="pill p-{{ x.state }}">{{ _({'live':'Live','upcoming':'Upcoming','done':'Finished','cancelled':'Cancelled'}[x.state]) }}</span></td>
 </tr>{% endfor %}</tbody></table></div>
 {% elif not has_tt %}<div class="empty-state"><p style="margin:0 0 14px;color:var(--ink);font-size:16px">{{ _('No timetable yet') }}</p>
 <p style="margin:0 0 16px">{{ _('Add subjects and weekly classes, and put a reader in each room.') }}</p>{% if g.admin %}<a class="btn" href="{{ url_for('timetable') }}">{{ _('Set up timetable') }}</a>{% endif %}</div>

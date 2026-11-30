@@ -1,0 +1,29 @@
+{% extends 'base.html' %}{% block title %}{{ _('Exam eligibility') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Exam eligibility') }}</h1><p>{{ _('Students need {p}% attendance in a subject to sit its final exam. Excused classes don\'t count.', p=cfg.class_min_percent) }}</p></div>
+<div class="row">
+<form class="row" method="get">
+<select name="subject" aria-label="{{ _('Subject') }}" onchange="this.form.submit()">{% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if subj and s.id == subj.id }}>{{ s.code }} · {{ s.name }}</option>{% endfor %}</select>
+{% if terms %}<select name="term" aria-label="{{ _('Term') }}" onchange="this.form.submit()">{% for t in terms %}<option value="{{ t.id }}" {{ 'selected' if term and t.id == term.id }}>{{ t.name }}</option>{% endfor %}</select>{% endif %}
+</form>
+{% if subj %}<a class="btn ghost" href="{{ url_for('eligibility_xlsx', subject=subj.id, term=term.id if term else '') }}">{{ _('Excel: this subject') }}</a>
+<a class="btn" href="{{ url_for('eligibility_xlsx', term=term.id if term else '') }}">{{ _('Excel: all subjects') }}</a>{% endif %}
+</div></div>
+{% if not subj %}<div class="panel"><p class="empty-state">{{ _('No subjects yet.') if not g.lecturer else _('No subjects are linked to your account yet. An admin links them on the Timetable page.') }}</p></div>
+{% else %}
+<section class="kpis three">
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/></svg></span>{{ subj.code }}</div><p class="kpi-v num">{{ rows|length }}</p><p class="kpi-d">{{ label }}{% if term %} · {{ term.name }}{% endif %}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('Eligible') }}</div><p class="kpi-v num">{{ ok }}</p><p class="kpi-d">{{ _('{p}% or more', p=cfg.class_min_percent) }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg></span>{{ _('Not eligible') }}</div><p class="kpi-v num">{{ not_ok }}</p><p class="kpi-d">{{ _('below {p}%', p=cfg.class_min_percent) }}</p></div>
+</section>
+<div class="panel">
+<div class="tw"><table>
+<thead><tr><th>{{ _('Student') }}</th><th class="hide-sm">{{ _('Major') }}</th><th>{{ _('Classes') }}</th><th class="hide-sm">{{ _('On time') }}</th><th class="hide-sm">{{ _('Late') }}</th><th>{{ _('Absent') }}</th><th class="hide-sm">{{ _('Excused') }}</th><th style="min-width:150px">{{ _('Attendance rate') }}</th><th>{{ _('Result') }}</th></tr></thead>
+<tbody>{% for r in rows|sort(attribute='eligible') %}<tr>
+<td><div class="who"><span class="av" aria-hidden="true">{{ r.st.name[:1] }}</span><div><a class="plain-link" href="{{ url_for('student_detail', sid=r.st.id) }}">{{ r.st.name }}</a><small>{{ r.st.student_code or '' }}</small></div></div></td>
+<td class="hide-sm">{{ r.st.major or '—' }}</td><td class="num">{{ r.held }}</td><td class="num hide-sm">{{ r.present }}</td><td class="num hide-sm">{{ r.late }}</td><td class="num">{{ r.absent }}</td><td class="num hide-sm">{{ r.excused }}</td>
+<td>{% if r.pct is not none %}<span class="num" style="font-weight:600">{{ r.pct }}%</span>
+<div class="meter" style="margin-top:6px;height:6px"><span class="{{ 's-ok' if r.eligible else 's-bad' }}" style="width:{{ r.pct }}%"></span></div>{% else %}<span class="mute">—</span>{% endif %}</td>
+<td><span class="pill {{ 'p-Present' if r.eligible else 'p-Absent' }}">{{ _('Eligible') if r.eligible else _('Not eligible') }}</span></td>
+</tr>{% endfor %}</tbody></table></div>
+</div>{% endif %}
+{% endblock %}

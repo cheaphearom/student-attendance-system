@@ -83,7 +83,9 @@ CREATE TABLE IF NOT EXISTS admins (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'admin',   -- 'admin' or 'lecturer'
+    full_name     TEXT
 );
 CREATE TABLE IF NOT EXISTS students (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -146,6 +148,7 @@ CREATE TABLE IF NOT EXISTS subjects (
     year             INTEGER,
     department_id    INTEGER,  -- whole department takes it ...
     majors           TEXT,     -- ... or these majors, 'A|B|C' (both empty = everyone)
+    lecturer_id      INTEGER,  -- lecturer account (admins.id, role 'lecturer')
     created_at       TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS timetable (
@@ -156,7 +159,8 @@ CREATE TABLE IF NOT EXISTS timetable (
     end_time   TEXT NOT NULL,
     room       TEXT NOT NULL,
     active     INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    on_day     TEXT            -- set = a one-off (make-up) class on that date only
 );
 CREATE INDEX IF NOT EXISTS idx_timetable_room ON timetable(room, weekday);
 CREATE TABLE IF NOT EXISTS class_attendance (
@@ -165,11 +169,47 @@ CREATE TABLE IF NOT EXISTS class_attendance (
     student_id   INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     day          TEXT NOT NULL,
     time         TEXT,
-    status       TEXT NOT NULL,
+    status       TEXT NOT NULL,   -- Present / Late / Absent / Excused
+    note         TEXT,
+    marked_by    TEXT,            -- who changed it by hand
     UNIQUE(timetable_id, student_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_class_att_day ON class_attendance(day);
 CREATE INDEX IF NOT EXISTS idx_class_att_student ON class_attendance(student_id);
+CREATE TABLE IF NOT EXISTS class_cancel (
+    timetable_id INTEGER NOT NULL REFERENCES timetable(id) ON DELETE CASCADE,
+    day          TEXT NOT NULL,
+    reason       TEXT,
+    PRIMARY KEY (timetable_id, day)
+);
+CREATE TABLE IF NOT EXISTS leaves (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    first_day  TEXT NOT NULL,
+    last_day   TEXT NOT NULL,
+    reason     TEXT,
+    created_by TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_leaves_student ON leaves(student_id, first_day);
+CREATE TABLE IF NOT EXISTS subject_students (
+    subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    mode       TEXT NOT NULL,   -- 'add' (repeater / elective) or 'remove' (exempt)
+    PRIMARY KEY (subject_id, student_id)
+);
+CREATE TABLE IF NOT EXISTS terms (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    start_day  TEXT NOT NULL,
+    end_day    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS student_photos (
+    student_id INTEGER PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+    data       TEXT NOT NULL,   -- base64 JPEG, 320x320
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS class_closed (
     timetable_id INTEGER NOT NULL REFERENCES timetable(id) ON DELETE CASCADE,
     day          TEXT NOT NULL,
@@ -246,11 +286,13 @@ DEFAULTS = {
     "class_open_before": "15",   # minutes before the start a tap already counts
     "class_late_minutes": "10",  # minutes after the start a tap is still on time
     "class_min_percent": "80",   # warn the student below this attendance rate
-    "term_start": "",            # count class attendance from this day (empty = all)
+    "term_start": "",            # count class attendance from this day (empty = all) - when no terms are set up
+    "final_year": "4",           # "promote students" stops here
 }
 GENERATED = {  # created once with random values
     "secret_key": lambda: secrets.token_hex(32),
     "device_api_key": lambda: secrets.token_urlsafe(18),
+    "telegram_webhook_secret": lambda: secrets.token_urlsafe(24),
 }
 
 
@@ -318,6 +360,12 @@ def migrate_students(conn):
         conn.execute("ALTER TABLE subjects ADD COLUMN department_id INTEGER")
         conn.execute("ALTER TABLE subjects ADD COLUMN majors TEXT")
         conn.execute("UPDATE subjects SET majors = major WHERE major IS NOT NULL AND major != ''")
+    for table, col, typ in (("subjects", "lecturer_id", "INTEGER"), ("timetable", "on_day", "TEXT"),
+                            ("class_attendance", "note", "TEXT"), ("class_attendance", "marked_by", "TEXT"),
+                            ("admins", "role", "TEXT NOT NULL DEFAULT 'admin'"), ("admins", "full_name", "TEXT")):
+        cols = table_columns(conn, table)
+        if cols and col not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     cols = table_columns(conn, "students")
     for col, typ in (("major", "TEXT"), ("year", "INTEGER"), ("chat_id", "TEXT")):
         if col not in cols:
@@ -691,6 +739,140 @@ KM.update({
     "Friday": "ថ្ងៃសុក្រ", "Saturday": "ថ្ងៃសៅរ៍", "Sunday": "ថ្ងៃអាទិត្យ",
 })
 
+KM.update({
+    "Account deleted.": "បានលុបគណនី។",
+    "Accounts": "គណនី",
+    "Add an account": "បន្ថែមគណនី",
+    "Add leave": "បន្ថែមច្បាប់ឈប់",
+    "Add lecturer accounts in Settings → Accounts.": "បន្ថែមគណនីសាស្ត្រាចារ្យនៅ ការកំណត់ → គណនី។",
+    "Add selected": "បន្ថែមអ្នកដែលបានជ្រើស",
+    "Add students": "បន្ថែមនិស្សិត",
+    "Add term": "បន្ថែមឆមាស",
+    "Add the Telegram bot token first.": "សូមបញ្ចូល Telegram bot token ជាមុនសិន។",
+    "Added by hand": "បន្ថែមដោយដៃ",
+    "All classes": "ថ្នាក់ទាំងអស់",
+    "All classes in these days are excused, including ones already marked absent.": "ថ្នាក់ទាំងអស់ក្នុងថ្ងៃទាំងនេះមានច្បាប់ រួមទាំងថ្នាក់ដែលបានកត់អវត្តមានរួចហើយ។",
+    "Attendance rates, warnings and exam eligibility count per term. Outside a term, no absences are counted.":
+        "អត្រាវត្តមាន ការព្រមាន និងសិទ្ធិប្រឡង គិតតាមឆមាស។ ក្រៅឆមាស មិនគិតអវត្តមានទេ។",
+    "Attendance records are kept.": "កំណត់ត្រាវត្តមាននៅតែរក្សាទុក។",
+    "Attendance updated.": "បានកែវត្តមាន។",
+    "Back": "ត្រឡប់",
+    "Bot commands for students": "ពាក្យបញ្ជា Bot សម្រាប់និស្សិត",
+    "Bot connected. Students can now send /me to the bot.": "បានភ្ជាប់ Bot។ និស្សិតអាចផ្ញើ /me ទៅ Bot បានហើយ។",
+    "Cancel this class": "លុបចោលថ្នាក់នេះ",
+    "Cancel {c} on {d}?": "លុបចោល {c} នៅ {d}?",
+    "Cancelled": "បានលុបចោល",
+    "Check the faces in the room against this list. Change a status if a card was forgotten, shared or the student has permission.":
+        "ពិនិត្យមុខនិស្សិតក្នុងបន្ទប់ជាមួយបញ្ជីនេះ។ ប្ដូរស្ថានភាព បើភ្លេចកាត ខ្ចីកាតគ្នា ឬមានច្បាប់។",
+    "Choose a new date, and a start before the end.": "ជ្រើសថ្ងៃថ្មី ហើយម៉ោងចូលមុនម៉ោងចេញ។",
+    "Choose the first and last day of the leave.": "ជ្រើសថ្ងៃដំបូង និងថ្ងៃចុងក្រោយនៃច្បាប់។",
+    "Class cancelled for {d}. Nobody is marked absent.": "បានលុបចោលថ្នាក់ថ្ងៃ {d}។ គ្មាននរណាត្រូវកត់អវត្តមានទេ។",
+    "Class is back on.": "ថ្នាក់ដំណើរការវិញ។",
+    "Class moved to {d} {t}, room {r}.": "បានប្ដូរថ្នាក់ទៅ {d} {t} បន្ទប់ {r}។",
+    "Connect bot commands": "ភ្ជាប់ពាក្យបញ្ជា Bot",
+    "Current": "បច្ចុប្បន្ន",
+    "Delete {t}?": "លុប {t}?",
+    "Edit term": "កែឆមាស",
+    "Eligible": "មានសិទ្ធិប្រឡង",
+    "Every student already takes it.": "និស្សិតទាំងអស់រៀនមុខវិជ្ជានេះរួចហើយ។",
+    "Every student below the final year moves up one year. This can't be undone automatically.":
+        "និស្សិតទាំងអស់ដែលមិនទាន់ឆ្នាំចុងក្រោយ នឹងឡើងមួយឆ្នាំ។ មិនអាចត្រឡប់វិញដោយស្វ័យប្រវត្តិទេ។",
+    "Exam eligibility": "សិទ្ធិប្រឡង",
+    "Excel: all subjects": "Excel៖ គ្រប់មុខវិជ្ជា",
+    "Excel: this subject": "Excel៖ មុខវិជ្ជានេះ",
+    "Excused": "មានច្បាប់",
+    "Excused classes in these days become absent again.": "ថ្នាក់មានច្បាប់ក្នុងថ្ងៃទាំងនេះ នឹងក្លាយជាអវត្តមានវិញ។",
+    "Exempt": "លើកលែង",
+    "Final year": "ឆ្នាំចុងក្រោយ",
+    "From the class group": "តាមក្រុមថ្នាក់",
+    "Full name, e.g. Mr. Dara": "ឈ្មោះពេញ ឧ. លោក ដារា",
+    "Give the term a name, a start and an end after the start.": "ដាក់ឈ្មោះឆមាស ថ្ងៃចាប់ផ្ដើម និងថ្ងៃបញ្ចប់។",
+    "In class": "ក្នុងថ្នាក់",
+    "Late after {t}": "យឺតក្រោយ {t}",
+    "Leave and permission": "ច្បាប់ឈប់សម្រាក",
+    "Leave empty for a class that repeats every week.": "ទុកទទេសម្រាប់ថ្នាក់ដែលមានរៀងរាល់សប្ដាហ៍។",
+    "Leave removed.": "បានលុបច្បាប់។",
+    "Leave saved. {n} past absence(s) changed to excused.": "បានរក្សាទុកច្បាប់។ អវត្តមានចាស់ {n} ត្រូវបានប្ដូរជាមានច្បាប់។",
+    "Lecturer account": "គណនីសាស្ត្រាចារ្យ",
+    "Lecturer accounts can only open their own classes.": "គណនីសាស្ត្រាចារ្យអាចបើកបានតែថ្នាក់របស់ខ្លួន។",
+    "Lecturer name": "ឈ្មោះសាស្ត្រាចារ្យ",
+    "Lecturer {u} added. Link them to subjects on the Timetable page.": "បានបន្ថែមសាស្ត្រាចារ្យ {u}។ ភ្ជាប់ទៅមុខវិជ្ជានៅទំព័រកាលវិភាគ។",
+    "Make-up": "សង",
+    "Make-up classes": "ថ្នាក់សង",
+    "Move class": "ប្ដូរថ្នាក់",
+    "Move every student up one year (Year 1 → Year 2 ...). Do this once, before the first term of the new year.":
+        "ដំឡើងនិស្សិតទាំងអស់មួយឆ្នាំ (ឆ្នាំទី១ → ឆ្នាំទី២ ...)។ ធ្វើតែម្ដង មុនឆមាសដំបូងនៃឆ្នាំសិក្សាថ្មី។",
+    "Moves only this one class ({d}). The weekly timetable stays the same.": "ប្ដូរតែថ្នាក់មួយនេះ ({d})។ កាលវិភាគប្រចាំសប្ដាហ៍នៅដដែល។",
+    "My account": "គណនីរបស់ខ្ញុំ",
+    "My classes": "ថ្នាក់របស់ខ្ញុំ",
+    "My subjects": "មុខវិជ្ជារបស់ខ្ញុំ",
+    "Name": "ឈ្មោះ",
+    "New academic year": "ឆ្នាំសិក្សាថ្មី",
+    "New date": "ថ្ងៃថ្មី",
+    "No class now": "គ្មានថ្នាក់ឥឡូវនេះ",
+    "No leave. Classes missed with permission (sick, family, letter) are marked excused and don't count against the minimum.":
+        "គ្មានច្បាប់។ ថ្នាក់ដែលខកខានដោយមានច្បាប់ (ឈឺ គ្រួសារ លិខិត) ត្រូវកត់ថាមានច្បាប់ ហើយមិនគិតបញ្ចុះអត្រាទេ។",
+    "No students yet.": "មិនទាន់មាននិស្សិត។",
+    "No subjects are linked to your account yet. An admin links them on the Timetable page.":
+        "មិនទាន់មានមុខវិជ្ជាភ្ជាប់នឹងគណនីរបស់អ្នកទេ។ អ្នកគ្រប់គ្រងភ្ជាប់វានៅទំព័រកាលវិភាគ។",
+    "No terms yet. Until you add one, rates count from the \"term starts\" date in Settings.":
+        "មិនទាន់មានឆមាស។ មុនពេលបន្ថែម អត្រាគិតពីថ្ងៃ \"ចាប់ផ្ដើមឆមាស\" ក្នុងការកំណត់។",
+    "Nobody is marked absent for a cancelled class.": "ថ្នាក់ដែលបានលុបចោល គ្មាននរណាត្រូវកត់អវត្តមានទេ។",
+    "None": "គ្មាន",
+    "Not eligible": "គ្មានសិទ្ធិប្រឡង",
+    "Not taking this subject (exempt / already passed)": "មិនរៀនមុខវិជ្ជានេះ (លើកលែង / ជាប់រួចហើយ)",
+    "Not your class": "មិនមែនថ្នាក់របស់អ្នក",
+    "Only on this date (make-up class)": "តែថ្ងៃនេះប៉ុណ្ណោះ (ថ្នាក់សង)",
+    "Only the lecturer of this subject or an admin can change attendance.": "មានតែសាស្ត្រាចារ្យមុខវិជ្ជានេះ ឬអ្នកគ្រប់គ្រង ទើបអាចកែវត្តមានបាន។",
+    "Only used when no terms are set up.": "ប្រើតែពេលមិនទាន់មានឆមាសប៉ុណ្ណោះ។",
+    "Photo": "រូបថត",
+    "Photo removed.": "បានលុបរូបថត។",
+    "Promote": "ដំឡើងឆ្នាំ",
+    "Promote all students?": "ដំឡើងឆ្នាំនិស្សិតទាំងអស់?",
+    "Promote students to the next year": "ដំឡើងនិស្សិតទៅឆ្នាំបន្ទាប់",
+    "Reason": "មូលហេតុ",
+    "Remove this leave?": "លុបច្បាប់នេះ?",
+    "Repeaters, electives or students from another year who also take this subject.": "និស្សិតរៀនឡើងវិញ មុខវិជ្ជាជ្រើសរើស ឬនិស្សិតឆ្នាំផ្សេងដែលរៀនមុខវិជ្ជានេះដែរ។",
+    "Reschedule": "ប្ដូរម៉ោង",
+    "Reschedule {c}": "ប្ដូរម៉ោង {c}",
+    "Result": "លទ្ធផល",
+    "Role": "តួនាទី",
+    "Search": "ស្វែងរក",
+    "Shown in reports. Empty = the account name.": "បង្ហាញក្នុងរបាយការណ៍។ ទុកទទេ = ឈ្មោះគណនី។",
+    "Shown on the displays and the class list, so lecturers can check who tapped.": "បង្ហាញលើអេក្រង់ និងបញ្ជីថ្នាក់ ដើម្បីឲ្យសាស្ត្រាចារ្យពិនិត្យថាអ្នកណាស្កេន។",
+    "Students in the final year are not changed (graduating).": "និស្សិតឆ្នាំចុងក្រោយមិនប្ដូរទេ (បញ្ចប់ការសិក្សា)។",
+    "Students need {p}% attendance in a subject to sit its final exam. Excused classes don't count.":
+        "និស្សិតត្រូវមានវត្តមាន {p}% ក្នុងមុខវិជ្ជា ដើម្បីប្រឡងបញ្ចប់។ ថ្នាក់មានច្បាប់មិនរាប់ទេ។",
+    "Students open your bot and send /me to see their own attendance, or /start to get their chat ID. Click once after deploying (needs the public https address).":
+        "និស្សិតបើក Bot ហើយផ្ញើ /me ដើម្បីមើលវត្តមានរបស់ខ្លួន ឬ /start ដើម្បីយក chat ID។ ចុចម្ដងក្រោយ deploy (ត្រូវការអាសយដ្ឋាន https)។",
+    "Students updated.": "បានកែបញ្ជីនិស្សិត។",
+    "Telegram error: {e}": "កំហុស Telegram៖ {e}",
+    "Term": "ឆមាស",
+    "Term deleted. Attendance records are kept.": "បានលុបឆមាស។ កំណត់ត្រាវត្តមាននៅតែរក្សាទុក។",
+    "Term saved.": "បានរក្សាទុកឆមាស។",
+    "Terms": "ឆមាស",
+    "That photo could not be read. Use a JPG or PNG.": "មិនអាចអានរូបថតនោះបានទេ។ សូមប្រើ JPG ឬ PNG។",
+    "These dates overlap with {t}.": "កាលបរិច្ឆេទទាំងនេះជាន់នឹង {t}។",
+    "This class is cancelled on this day. Nobody is marked absent.": "ថ្នាក់នេះត្រូវបានលុបចោលនៅថ្ងៃនេះ។ គ្មាននរណាត្រូវកត់អវត្តមានទេ។",
+    "This lecturer can log in and manage the class.": "សាស្ត្រាចារ្យនេះអាចចូល និងគ្រប់គ្រងថ្នាក់បាន។",
+    "Undo": "មិនធ្វើវិញ",
+    "Undo cancel": "បើកថ្នាក់វិញ",
+    "You can't mark a class that hasn't happened yet.": "មិនអាចកត់វត្តមានថ្នាក់ដែលមិនទាន់ដល់ម៉ោងបានទេ។",
+    "below {p}%": "ក្រោម {p}%",
+    "by {u}": "ដោយ {u}",
+    "don't count against the 80%": "មិនគិតបញ្ចុះ 80% ទេ",
+    "e.g. lecturer at a conference": "ឧ. សាស្ត្រាចារ្យទៅសិក្ខាសាលា",
+    "e.g. sick, with a doctor's letter": "ឧ. ឈឺ មានលិខិតពេទ្យ",
+    "{n} excused": "មានច្បាប់ {n}",
+    "{n} students moved up one year. {m} are in the final year (Year {f}) and were not changed.":
+        "និស្សិត {n} នាក់បានឡើងមួយឆ្នាំ។ {m} នាក់នៅឆ្នាំចុងក្រោយ (ឆ្នាំទី{f}) មិនបានប្ដូរទេ។",
+    "{n} students take it": "និស្សិត {n} នាក់រៀនមុខវិជ្ជានេះ",
+    "{p}% or more": "{p}% ឬច្រើនជាង",
+    "Lecturer": "សាស្ត្រាចារ្យ",
+    "Full name": "ឈ្មោះពេញ",
+    "Room display": "អេក្រង់បន្ទប់",
+})
+
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
 
@@ -977,9 +1159,21 @@ def dept_map(conn):
                                   "JOIN departments d ON d.id = m.department_id").fetchall()}
 
 
-def in_group(subj, st, dmap):
-    """Does student `st` take subject `subj`? A subject is for a whole department,
-    for chosen majors, or (neither set) for everyone; plus an optional year."""
+def subject_id_of(subj):
+    """Timetable rows carry subject_id; subject rows carry id."""
+    try:
+        return subj["subject_id"]
+    except (KeyError, IndexError):
+        return subj["id"]
+
+
+def in_group(subj, st, dmap, ov=None):
+    """Does student `st` take subject `subj`? Students added to / removed from the
+    subject by hand (repeaters, electives) come first. Otherwise a subject is for a
+    whole department, for chosen majors, or (neither set) for everyone; plus a year."""
+    mode = (ov or {}).get(subject_id_of(subj), {}).get(st["id"])
+    if mode:
+        return mode == "add"
     if subj["year"] and subj["year"] != st["year"]:
         return False
     if subj["department_id"]:
@@ -1043,13 +1237,91 @@ def class_late_after(cfg, start):
     return minutes_hm(hm_minutes(start) + cfg.int("class_late_minutes"))
 
 
-TT_SELECT = ("SELECT t.id, t.subject_id, t.weekday, t.start_time, t.end_time, t.room, t.active, t.created_at, "
-             "s.code, s.name AS subject, s.lecturer, s.lecturer_chat_id, s.year, s.department_id, s.majors, "
-             "d.name AS dept_name, d.chat_id AS dept_chat "
-             "FROM timetable t JOIN subjects s ON s.id = t.subject_id "
-             "LEFT JOIN departments d ON d.id = s.department_id ")
+TT_COLS = ("t.id, t.subject_id, t.weekday, t.start_time, t.end_time, t.room, t.active, t.created_at, t.on_day, "
+           "s.code, s.name AS subject, s.lecturer, s.lecturer_chat_id, s.lecturer_id, s.year, s.department_id, "
+           "s.majors, d.name AS dept_name, d.chat_id AS dept_chat")
+TT_FROM = ("FROM timetable t JOIN subjects s ON s.id = t.subject_id "
+           "LEFT JOIN departments d ON d.id = s.department_id ")
+TT_SELECT = f"SELECT {TT_COLS} {TT_FROM}"
 SUBJ_SELECT = ("SELECT s.*, d.name AS dept_name, d.chat_id AS dept_chat FROM subjects s "
                "LEFT JOIN departments d ON d.id = s.department_id ")
+# Sessions on one day: weekly classes on that weekday + one-off (make-up) classes on that date,
+# each with its cancellation (if any). Params: (day, weekday, day).
+DAY_SQL = (f"SELECT {TT_COLS}, cx.reason AS cancel_reason, cx.day AS cancel_day {TT_FROM}"
+           "LEFT JOIN class_cancel cx ON cx.timetable_id = t.id AND cx.day = ? "
+           "WHERE t.active = 1 AND ((t.on_day IS NULL AND t.weekday = ?) OR t.on_day = ?) ")
+
+
+def day_sessions(conn, ds, extra="", params=()):
+    return conn.execute(DAY_SQL + extra, (ds, date.fromisoformat(ds).weekday(), ds) + tuple(params)).fetchall()
+
+
+def subject_overrides(conn):
+    """{subject_id: {student_id: 'add' | 'remove'}} - repeaters, electives, exemptions."""
+    ov = {}
+    for r in conn.execute("SELECT subject_id, student_id, mode FROM subject_students").fetchall():
+        ov.setdefault(r["subject_id"], {})[r["student_id"]] = r["mode"]
+    return ov
+
+
+def leave_on(conn, student_id, ds):
+    return conn.execute("SELECT reason FROM leaves WHERE student_id = ? AND first_day <= ? AND last_day >= ?",
+                        (student_id, ds, ds)).fetchone()
+
+
+# ----- terms (semesters) -----
+def current_term(conn, cfg, term_id=None):
+    """The chosen term, else the one running today, else the latest one that started.
+    None when no terms are set up (then the old 'term_start' setting is used)."""
+    if term_id:
+        t = conn.execute("SELECT * FROM terms WHERE id = ?", (term_id,)).fetchone()
+        if t:
+            return t
+    today_ = cfg.now().date().isoformat()
+    t = conn.execute("SELECT * FROM terms WHERE start_day <= ? AND end_day >= ? ORDER BY start_day DESC LIMIT 1",
+                     (today_, today_)).fetchone()
+    return t or conn.execute("SELECT * FROM terms WHERE start_day <= ? ORDER BY start_day DESC LIMIT 1",
+                             (today_,)).fetchone()
+
+
+def term_window(conn, cfg, term_id=None):
+    """(first day, last day) that rates count over."""
+    t = current_term(conn, cfg, term_id)
+    if t:
+        return t["start_day"], t["end_day"]
+    return cfg.get("term_start") or "", "9999-12-31"
+
+
+def in_any_term(conn, ds):
+    """Classes are only closed (absences counted) inside a term - if terms exist."""
+    if not conn.execute("SELECT 1 FROM terms LIMIT 1").fetchone():
+        return True
+    return conn.execute("SELECT 1 FROM terms WHERE start_day <= ? AND end_day >= ?", (ds, ds)).fetchone() is not None
+
+
+RATE_SQL = ("COUNT(CASE WHEN ca.status != 'Excused' THEN 1 END) AS held, "
+            "SUM(CASE WHEN ca.status = 'Present' THEN 1 ELSE 0 END) AS present, "
+            "SUM(CASE WHEN ca.status = 'Late' THEN 1 ELSE 0 END) AS late, "
+            "SUM(CASE WHEN ca.status = 'Absent' THEN 1 ELSE 0 END) AS absent, "
+            "SUM(CASE WHEN ca.status = 'Excused' THEN 1 ELSE 0 END) AS excused ")
+
+
+def rate_row(r):
+    held = int(r["held"] or 0)
+    att = int(r["present"] or 0) + int(r["late"] or 0)
+    return {"held": held, "att": att, "present": int(r["present"] or 0), "late": int(r["late"] or 0),
+            "absent": int(r["absent"] or 0), "excused": int(r["excused"] or 0),
+            "pct": round(100 * att / held) if held else None}
+
+
+def subject_rate(conn, cfg, subject_id, student_id):
+    """(attended, held) for one student in one subject this term. Excused classes don't count."""
+    a, b = term_window(conn, cfg)
+    r = conn.execute(f"SELECT {RATE_SQL} FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id "
+                     "WHERE t.subject_id = ? AND ca.student_id = ? AND ca.day BETWEEN ? AND ?",
+                     (subject_id, student_id, a, b)).fetchone()
+    x = rate_row(r)
+    return x["att"], x["held"]
 
 
 def process_class_scan(raw_uid, room, source="unknown", at=None):
@@ -1069,22 +1341,22 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
             st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
             if st is None:
                 result, reply = "DENY", fmt_reply("DENY", "Unknown card", uid)
-                notify = (msg_unknown(cfg, uid, day, hms) + f"\nRoom {html.escape(room)}", None, True,
-                          ("unknown", "Unknown card", f"Card UID  {uid}  ·  not registered", hm,
-                           f"Room {room}  ·  {english_date(day)}", "Unknown", "Security"))
+                notify = (msg_unknown(cfg, uid, day, hms) + f"\nRoom {html.escape(room)}", None, True)
             else:
                 name = lcd_name(st["name"])
                 hol = conn.execute("SELECT name FROM holidays WHERE day = ?", (day,)).fetchone()
                 now_min, before = hm_minutes(hm), cfg.int("class_open_before")
                 cands = [] if hol else [
-                    c for c in conn.execute(TT_SELECT + "WHERE t.active = 1 AND t.room = ? AND t.weekday = ? "
-                                            "ORDER BY t.start_time", (room, ts.weekday())).fetchall()
+                    c for c in day_sessions(conn, day, "AND t.room = ? ORDER BY t.start_time", (room,))
                     if hm_minutes(c["start_time"]) - before <= now_min <= hm_minutes(c["end_time"])]
-                dmap = dept_map(conn)
-                mine = [c for c in cands if in_group(c, st, dmap)]
+                live = [c for c in cands if not c["cancel_day"]]
+                dmap, ov = dept_map(conn), subject_overrides(conn)
+                mine = [c for c in live if in_group(c, st, dmap, ov)]
                 if hol:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Holiday today")
-                elif not cands:
+                elif cands and not live:
+                    result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Class cancelled")
+                elif not live:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", f"No class {room}")
                 elif not mine:
                     result, reply = "DENY", fmt_reply("DENY", name, "Not your class")
@@ -1093,7 +1365,8 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
                     code = lcd_text(c["code"], 7)
                     rec = conn.execute("SELECT time, status FROM class_attendance WHERE timetable_id = ? "
                                        "AND student_id = ? AND day = ?", (c["id"], st["id"], day)).fetchone()
-                    if rec:
+                    if rec and (rec["status"] in ("Present", "Late") or conn.execute(
+                            "SELECT 1 FROM class_closed WHERE timetable_id = ? AND day = ?", (c["id"], day)).fetchone()):
                         result = "INFO"
                         reply = fmt_reply("INFO", f"Hi {name}", f"{code} at {rec['time'][:5]}" if rec["time"]
                                           else f"{code} ended")
@@ -1101,21 +1374,20 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
                         late = hm > class_late_after(cfg, c["start_time"])
                         status = "Late" if late else "Present"
                         conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, time, status) "
-                                     "VALUES (?, ?, ?, ?, ?)", (c["id"], st["id"], day, hms, status))
+                                     "VALUES (?, ?, ?, ?, ?) ON CONFLICT (timetable_id, student_id, day) DO UPDATE "
+                                     "SET time = excluded.time, status = excluded.status, note = NULL",
+                                     (c["id"], st["id"], day, hms, status))
                         result = "IN"
                         reply = fmt_reply("IN", name, f"{code} {hm} {'LATE' if late else 'OK'}")
                         e = html.escape
                         text = (f"<b>Class · {'Late' if late else 'On time'}</b>\n"
                                 f"{e(st['name'])}\n{e(c['code'])} {e(c['subject'])} · Room {e(room)}\n"
                                 f"{day} {hm} · class starts {c['start_time']} · {e(cfg['school_name'])}")
-                        notify = (text, st["chat_id"], False,
-                                  ("late" if late else "ontime", st["name"], f"{c['code']}  ·  {c['subject']}", hm,
-                                   f"Room {room}  ·  starts {c['start_time']}  ·  {english_date(day)}",
-                                   "Late" if late else "On time", "Class check-in"))
+                        notify = (text, st["chat_id"], False)
             conn.execute("INSERT INTO scans (uid, ts, result, source, room) VALUES (?, ?, ?, ?, ?)",
                          (uid, ts.isoformat(timespec="seconds"), result, source, room))
     if notify:
-        text, chat, staff, card = notify
+        text, chat, staff = notify
         if at:
             text += "\n<i>Saved offline by the reader, sent later</i>"
         if chat or staff:
@@ -1124,44 +1396,38 @@ def process_class_scan(raw_uid, room, source="unknown", at=None):
     return reply
 
 
-def subject_rate(conn, cfg, subject_id, student_id):
-    """(attended, held) for one student in one subject since the term start."""
-    r = conn.execute(
-        "SELECT COUNT(*) AS held, SUM(CASE WHEN ca.status != 'Absent' THEN 1 ELSE 0 END) AS att "
-        "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id "
-        "WHERE t.subject_id = ? AND ca.student_id = ? AND ca.day >= ?",
-        (subject_id, student_id, cfg.get("term_start") or "")).fetchone()
-    return int(r["att"] or 0), int(r["held"] or 0)
+def session_roster(c, students, dmap, ov, ds):
+    starts = f"{ds}T{c['start_time']}"
+    return [st for st in students if in_group(c, st, dmap, ov) and (st["created_at"] or "") <= starts]
 
 
 WARN_MIN_HELD = 3  # don't warn after the very first missed class
 
 
 def close_due_sessions():
-    """Close every session that has ended (today and yesterday): mark students
-    who didn't tap as Absent, send the lecturer one summary, and warn students
-    whose rate in that subject just fell below the minimum. Idempotent."""
+    """Close every session that has ended (today and yesterday): students who
+    didn't tap become Absent (or Excused when on leave), the lecturer gets one
+    summary, students whose rate just fell below the minimum get a warning.
+    Cancelled classes and days outside a term are skipped. Idempotent."""
     ensure_db()
-    outbox = []  # (text, chat_id, staff, card_args)
+    outbox = []  # (text, chat_id, staff, card_args or None)
     with db() as conn:
         conn.lock("class-close")
         cfg = load_settings(conn)
         now = cfg.now()
         today_ = now.date()
         min_pct = cfg.int("class_min_percent")
-        term = cfg.get("term_start") or ""
         students = conn.execute("SELECT * FROM students").fetchall()
-        dmap = dept_map(conn)
+        dmap, ov = dept_map(conn), subject_overrides(conn)
         for d in (today_ - timedelta(days=1), today_):
             ds = d.isoformat()
-            if ds < term or conn.execute("SELECT 1 FROM holidays WHERE day = ?", (ds,)).fetchone():
+            if ds < (cfg.get("term_start") or "") or not in_any_term(conn, ds) or \
+                    conn.execute("SELECT 1 FROM holidays WHERE day = ?", (ds,)).fetchone():
                 continue
-            due = conn.execute(
-                TT_SELECT + "LEFT JOIN class_closed cc ON cc.timetable_id = t.id AND cc.day = ? "
-                "WHERE t.active = 1 AND t.weekday = ? AND cc.day IS NULL ORDER BY t.start_time",
-                (ds, d.weekday())).fetchall()
+            due = day_sessions(conn, ds, "AND NOT EXISTS (SELECT 1 FROM class_closed cc WHERE cc.timetable_id = t.id "
+                                         "AND cc.day = ?) ORDER BY t.start_time", (ds,))
             for c in due:
-                if d == today_ and c["end_time"] > now.strftime("%H:%M"):
+                if c["cancel_day"] or (d == today_ and c["end_time"] > now.strftime("%H:%M")):
                     continue
                 starts = f"{ds}T{c['start_time']}"
                 if (c["created_at"] or "") > starts:
@@ -1171,17 +1437,26 @@ def close_due_sessions():
                 marked = {r["student_id"]: r for r in conn.execute(
                     "SELECT student_id, time, status FROM class_attendance WHERE timetable_id = ? AND day = ?",
                     (c["id"], ds)).fetchall()}
-                roster = [st for st in students if in_group(c, st, dmap) and (st["created_at"] or "") <= starts]
-                absent = [st for st in roster if st["id"] not in marked]
-                for st in absent:
-                    conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, status) "
-                                 "VALUES (?, ?, ?, 'Absent') ON CONFLICT DO NOTHING", (c["id"], st["id"], ds))
+                roster = session_roster(c, students, dmap, ov, ds)
+                absent, excused = [], []
+                for st in roster:
+                    if st["id"] in marked:
+                        continue
+                    lv = leave_on(conn, st["id"], ds)
+                    status = "Excused" if lv else "Absent"
+                    (excused if lv else absent).append(st)
+                    conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, status, note) "
+                                 "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                                 (c["id"], st["id"], ds, status, lv["reason"] if lv else None))
                 if not roster and not marked:
                     continue
                 by_id = {st["id"]: st for st in students}
+                came_ids = [i for i, r in marked.items() if r["status"] in ("Present", "Late")]
                 late = [by_id[i] for i, r in marked.items() if r["status"] == "Late" and i in by_id]
-                came = len(marked)
-                outbox.append(class_summary_msg(cfg, c, ds, came, len(roster), late, absent, marked, dmap))
+                absent += [by_id[i] for i, r in marked.items() if r["status"] == "Absent" and i in by_id]
+                excused += [by_id[i] for i, r in marked.items() if r["status"] == "Excused" and i in by_id]
+                total = len({st["id"] for st in roster} | set(marked)) - len(excused)
+                outbox.append(class_summary_msg(cfg, c, ds, len(came_ids), total, late, absent, marked, dmap, excused))
                 for st in absent:
                     att, held = subject_rate(conn, cfg, c["subject_id"], st["id"])
                     if not st["chat_id"] or held < WARN_MIN_HELD:
@@ -1195,29 +1470,32 @@ def close_due_sessions():
     return len(outbox)
 
 
-def class_summary_msg(cfg, c, ds, came, total, late, absent, marked, dmap):
+def class_summary_msg(cfg, c, ds, came, total, late, absent, marked, dmap, excused=()):
     e = html.escape
 
     def names(rs, with_time=False):
-        out = [e(x["name"]) + (f" ({marked[x['id']]['time'][:5]})" if with_time else "") for x in rs[:25]]
+        out = [e(x["name"]) + (f" ({(marked[x['id']]['time'] or '')[:5]})" if with_time and x["id"] in marked
+                               and marked[x["id"]]["time"] else "") for x in rs[:25]]
         return ", ".join(out) + (f" +{len(rs) - 25}" if len(rs) > 25 else "")
 
     lines = [f"<b>Class summary · {e(c['code'])} {e(c['subject'])}</b>",
              f"{e(subject_label(c))} · Room {e(c['room'])} · {c['start_time']}–{c['end_time']}",
              f"{english_date(ds)}" + (f" · {e(c['lecturer'])}" if c["lecturer"] else ""),
-             f"Came <b>{came}/{total}</b> · On time {came - len(late)} · Late {len(late)} · Absent {len(absent)}"]
+             f"Came <b>{came}/{total}</b> · On time {came - len(late)} · Late {len(late)} · Absent {len(absent)}"
+             + (f" · Excused {len(excused)}" if excused else "")]
     if absent:
         lines.append(f"Absent: {names(absent)}")
     if late:
         lines.append(f"Late: {names(late, True)}")
+    if excused:
+        lines.append(f"Excused: {names(excused)}")
     text = "\n".join(lines)
     text = text if len(text) < 1000 else text[:990] + "…"  # photo captions max 1024
     kind = "ontime" if not absent and not late else ("late" if not absent else "unknown" if came == 0 else "info")
     card = (kind, f"{c['code']}  {c['subject']}", f"{subject_label(c)}  ·  Room {c['room']}",
             f"{came}/{total}", f"On time {came - len(late)}  ·  Late {len(late)}  ·  Absent {len(absent)}",
             f"{c['start_time']}–{c['end_time']}", "Class summary")
-    # the lecturer gets it; else the department's chat; else the main group
-    chat = subject_chat(c, dmap)
+    chat = subject_chat(c, dmap)  # lecturer, else department chat, else the main group
     return text, chat, not chat, card
 
 
@@ -1246,6 +1524,8 @@ def maybe_close_sessions():
 
 
 def session_state(cfg, c, ds):
+    if c["cancel_day"]:
+        return "cancelled"
     now = cfg.now()
     today_ = now.date().isoformat()
     if ds < today_:
@@ -1258,67 +1538,88 @@ def session_state(cfg, c, ds):
     return "live" if hm >= minutes_hm(hm_minutes(c["start_time"]) - cfg.int("class_open_before")) else "upcoming"
 
 
-def sessions_for_day(conn, cfg, ds):
-    """Timetable rows for one day with present / late / absent / expected counts."""
-    d = date.fromisoformat(ds)
-    rows = conn.execute(TT_SELECT + "WHERE t.weekday = ? AND (t.active = 1 OR EXISTS (SELECT 1 FROM class_attendance "
-                        "ca WHERE ca.timetable_id = t.id AND ca.day = ?)) ORDER BY t.start_time, t.room",
-                        (d.weekday(), ds)).fetchall()
+def sessions_for_day(conn, cfg, ds, lecturer_id=None, room=None):
+    """Sessions on one day with present / late / absent / excused / expected counts."""
+    extra, params = "", []
+    if lecturer_id:
+        extra += "AND s.lecturer_id = ? "
+        params.append(lecturer_id)
+    if room:
+        extra += "AND t.room = ? "
+        params.append(room)
+    rows = [r for r in day_sessions(conn, ds, extra + "ORDER BY t.start_time, t.room", params)]
+    # inactive weekly classes that still have records on this day (removed from the timetable later)
+    rows += conn.execute(f"SELECT {TT_COLS}, NULL AS cancel_reason, NULL AS cancel_day {TT_FROM}"
+                         "WHERE t.active = 0 AND EXISTS (SELECT 1 FROM class_attendance ca "
+                         "WHERE ca.timetable_id = t.id AND ca.day = ?) " + extra, [ds] + params).fetchall()
     students = conn.execute("SELECT id, major, year, created_at FROM students").fetchall()
-    dmap = dept_map(conn)
+    dmap, ov = dept_map(conn), subject_overrides(conn)
     counts = {}
     for r in conn.execute("SELECT timetable_id, status, COUNT(*) AS n FROM class_attendance WHERE day = ? "
                           "GROUP BY timetable_id, status", (ds,)).fetchall():
         counts.setdefault(r["timetable_id"], {})[r["status"]] = r["n"]
     out = []
-    for c in rows:
+    for c in sorted(rows, key=lambda r: (r["start_time"], r["room"])):
         k = counts.get(c["id"], {})
-        starts = f"{ds}T{c['start_time']}"
-        expected = sum(1 for st in students if in_group(c, st, dmap) and (st["created_at"] or "") <= starts)
+        expected = len(session_roster(c, students, dmap, ov, ds))
         state = session_state(cfg, c, ds)
-        present, late = k.get("Present", 0), k.get("Late", 0)
+        present, late, excused = k.get("Present", 0), k.get("Late", 0), k.get("Excused", 0)
         absent = k.get("Absent", 0) if state == "done" else 0
         out.append({"c": c, "state": state, "present": present, "late": late, "absent": absent,
-                    "expected": max(expected, present + late + absent), "group": subject_label(c, _)})
+                    "excused": excused, "expected": max(expected - excused, present + late + absent),
+                    "group": subject_label(c, _)})
     return out
 
 
-def low_attendance(conn, cfg, limit=200):
-    """Students under the minimum in a subject (after WARN_MIN_HELD classes)."""
+def low_attendance(conn, cfg, limit=200, lecturer_id=None):
+    """Students under the minimum in a subject this term (after WARN_MIN_HELD classes)."""
     min_pct = cfg.int("class_min_percent")
+    a, b = term_window(conn, cfg)
+    extra, params = "", [a, b]
+    if lecturer_id:
+        extra, params = "AND s.lecturer_id = ? ", params + [lecturer_id]
     rows = conn.execute(
-        "SELECT ca.student_id, t.subject_id, COUNT(*) AS held, "
-        "SUM(CASE WHEN ca.status != 'Absent' THEN 1 ELSE 0 END) AS att "
-        "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id WHERE ca.day >= ? "
-        "GROUP BY ca.student_id, t.subject_id", (cfg.get("term_start") or "",)).fetchall()
-    low = [r for r in rows if r["held"] >= WARN_MIN_HELD and 100 * (r["att"] or 0) / r["held"] < min_pct]
+        f"SELECT ca.student_id, t.subject_id, {RATE_SQL} FROM class_attendance ca "
+        "JOIN timetable t ON t.id = ca.timetable_id JOIN subjects s ON s.id = t.subject_id "
+        f"WHERE ca.day BETWEEN ? AND ? {extra}GROUP BY ca.student_id, t.subject_id", params).fetchall()
+    low = [(r, rate_row(r)) for r in rows]
+    low = [(r, x) for r, x in low if x["held"] >= WARN_MIN_HELD and x["pct"] < min_pct]
     if not low:
         return []
     st = {r["id"]: r for r in conn.execute("SELECT id, name, student_code FROM students").fetchall()}
     sj = {r["id"]: r for r in conn.execute("SELECT id, code, name FROM subjects").fetchall()}
-    out = [{"student": st[r["student_id"]], "subject": sj[r["subject_id"]], "att": r["att"] or 0,
-            "held": r["held"], "pct": round(100 * (r["att"] or 0) / r["held"])}
-           for r in low if r["student_id"] in st and r["subject_id"] in sj]
+    out = [{"student": st[r["student_id"]], "subject": sj[r["subject_id"]], "att": x["att"], "held": x["held"],
+            "pct": x["pct"]} for r, x in low if r["student_id"] in st and r["subject_id"] in sj]
     return sorted(out, key=lambda x: (x["pct"], x["student"]["name"]))[:limit]
 
 
-def student_subjects(conn, cfg, sid):
-    """Per-subject attendance for the student page."""
+def student_subjects(conn, cfg, sid, term_id=None):
+    """Per-subject attendance for the student page / Telegram /me."""
+    a, b = term_window(conn, cfg, term_id)
     rows = conn.execute(
-        "SELECT s.id, s.code, s.name, COUNT(*) AS held, "
-        "SUM(CASE WHEN ca.status = 'Present' THEN 1 ELSE 0 END) AS present, "
-        "SUM(CASE WHEN ca.status = 'Late' THEN 1 ELSE 0 END) AS late, "
-        "SUM(CASE WHEN ca.status = 'Absent' THEN 1 ELSE 0 END) AS absent "
-        "FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id JOIN subjects s ON s.id = t.subject_id "
-        "WHERE ca.student_id = ? AND ca.day >= ? GROUP BY s.id, s.code, s.name ORDER BY s.code",
-        (sid, cfg.get("term_start") or "")).fetchall()
+        f"SELECT s.id, s.code, s.name, {RATE_SQL} FROM class_attendance ca "
+        "JOIN timetable t ON t.id = ca.timetable_id JOIN subjects s ON s.id = t.subject_id "
+        "WHERE ca.student_id = ? AND ca.day BETWEEN ? AND ? GROUP BY s.id, s.code, s.name ORDER BY s.code",
+        (sid, a, b)).fetchall()
+    return [dict(code=r["code"], name=r["name"], **rate_row(r)) for r in rows]
+
+
+def eligibility(conn, cfg, subject, term_id=None):
+    """Exam eligibility for one subject: every student on its roster with their rate this term."""
+    a, b = term_window(conn, cfg, term_id)
+    min_pct = cfg.int("class_min_percent")
+    students = conn.execute("SELECT * FROM students ORDER BY name").fetchall()
+    dmap, ov = dept_map(conn), subject_overrides(conn)
+    recs = {r["student_id"]: rate_row(r) for r in conn.execute(
+        f"SELECT ca.student_id, {RATE_SQL} FROM class_attendance ca JOIN timetable t ON t.id = ca.timetable_id "
+        "WHERE t.subject_id = ? AND ca.day BETWEEN ? AND ? GROUP BY ca.student_id", (subject["id"], a, b)).fetchall()}
     out = []
-    for r in rows:
-        held = r["held"] or 0
-        att = (r["present"] or 0) + (r["late"] or 0)
-        out.append({"code": r["code"], "name": r["name"], "held": held, "present": r["present"] or 0,
-                    "late": r["late"] or 0, "absent": r["absent"] or 0, "att": att,
-                    "pct": round(100 * att / held) if held else None})
+    for st in students:
+        if not (in_group(subject, st, dmap, ov) or st["id"] in recs):
+            continue
+        x = recs.get(st["id"]) or rate_row({"held": 0, "present": 0, "late": 0, "absent": 0, "excused": 0})
+        ok = x["pct"] is None or x["pct"] >= min_pct
+        out.append({"st": st, "eligible": ok, **x})
     return out
 
 
@@ -1391,7 +1692,11 @@ except Exception as e:  # e.g. database unreachable; retried on first request
 # Anyone can VIEW today's attendance and history. Everything that changes data,
 # shows card UIDs / settings, or exports files needs an admin login.
 PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static", "set_lang", "api_daily_summary",
-                    "today", "history", "api_scans", "api_summary", "display", "classes_today", "class_session"}
+                    "today", "history", "api_scans", "api_summary", "display", "classes_today", "class_session",
+                    "api_telegram", "student_photo", "api_room"}
+# A lecturer account can also use these (their own classes only - checked in each route).
+LECTURER_ENDPOINTS = {"mark_attendance", "cancel_class", "uncancel_class", "reschedule_class", "eligibility_report",
+                      "eligibility_xlsx", "account", "change_password", "student_detail"}
 
 
 app.jinja_env.globals["_"] = _
@@ -1402,20 +1707,28 @@ with open(os.path.join(BASE_DIR, "static", "app.css"), "rb") as _css:
 @app.before_request
 def load_user():
     g.lang = request.cookies.get("lang") if request.cookies.get("lang") in LANGS else "en"
-    g.admin = None
-    if request.endpoint in ("api_scan", "api_ping", "static", "api_daily_summary"):
+    g.admin = g.lecturer = g.user = None
+    if request.endpoint in ("api_scan", "api_ping", "static", "api_daily_summary", "api_telegram", "student_photo"):
         return  # devices and static files (logo): no session / settings needed here
     cfg = get_cfg()
     with db() as conn:
         has_admin = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone() is not None
         if session.get("admin_id"):
-            g.admin = conn.execute("SELECT id, username FROM admins WHERE id = ?",
-                                   (session["admin_id"],)).fetchone()
+            g.user = conn.execute("SELECT id, username, role, full_name FROM admins WHERE id = ?",
+                                  (session["admin_id"],)).fetchone()
+    if g.user is not None:
+        if g.user["role"] == "lecturer":
+            g.lecturer = g.user
+        else:
+            g.admin = g.user
     if not has_admin and request.endpoint != "setup":
         return redirect(url_for("setup"))
-    if g.admin is None and request.endpoint not in PUBLIC_ENDPOINTS:
+    if g.user is None and request.endpoint not in PUBLIC_ENDPOINTS:
         session.pop("admin_id", None)
         return redirect(url_for("login", next=request.path))
+    if g.lecturer is not None and request.endpoint not in PUBLIC_ENDPOINTS | LECTURER_ENDPOINTS:
+        flash(_("Lecturer accounts can only open their own classes."), "error")
+        return redirect(url_for("classes_today"))
 
 
 @app.context_processor
@@ -1635,7 +1948,7 @@ def login():
         with db() as conn:
             minutes = locked_minutes(conn, keys)
             a = None if minutes else conn.execute(
-                "SELECT id, password_hash FROM admins WHERE username = ?", (username,)).fetchone()
+                "SELECT id, password_hash, role FROM admins WHERE username = ?", (username,)).fetchone()
         if minutes:
             flash(_("Too many failed logins. Try again in {m} minutes.", m=minutes), "error")
             return render_template("login.html"), 429
@@ -1644,6 +1957,8 @@ def login():
                 conn.execute("DELETE FROM login_failures WHERE key = ?", (keys[0][0],))
             session.clear()
             session["admin_id"] = a["id"]
+            if a["role"] == "lecturer" and not request.args.get("next"):
+                return redirect(url_for("classes_today"))
             return redirect(safe_next(request.args.get("next")))
         with db() as conn:
             register_failure(conn, keys)
@@ -1675,17 +1990,26 @@ def today():
 
 @app.route("/api/scans")
 def api_scans():
+    """Today's taps: the gate (default) or one classroom (?room=R201). Newest first."""
     day = get_cfg().now().date().isoformat()
+    room = normalize_room(request.args.get("room"))
+    where = "sc.room = ?" if room else "(sc.room IS NULL OR sc.room = '')"
     with db() as conn:
         rows = conn.execute(
-            "SELECT sc.id, sc.uid, sc.ts, sc.result, sc.source, st.name, a.status, a.check_in FROM scans sc "
+            "SELECT sc.id, sc.uid, sc.ts, sc.result, sc.source, st.id AS sid, st.name, a.status, a.check_in, "
+            "ca.status AS cstatus, ph.student_id AS has_photo FROM scans sc "
             "LEFT JOIN students st ON st.uid = sc.uid "
             "LEFT JOIN attendance a ON a.student_id = st.id AND a.day = ? "
-            "WHERE sc.ts LIKE ? AND (sc.room IS NULL OR sc.room = '') ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day, day + "%")).fetchall()
+            "LEFT JOIN student_photos ph ON ph.student_id = st.id "
+            "LEFT JOIN (SELECT student_id, MAX(status) AS status FROM class_attendance WHERE day = ? "
+            "GROUP BY student_id) ca ON ca.student_id = st.id AND sc.room IS NOT NULL AND sc.room != '' "
+            f"WHERE sc.ts LIKE ? AND {where} ORDER BY sc.ts DESC, sc.id DESC LIMIT 30",
+            (day, day, day + "%") + ((room,) if room else ())).fetchall()
     admin = g.admin is not None
     return jsonify([{"id": r["id"], "uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
                      "source": r["source"], "name": r["name"], "registered": r["name"] is not None,
-                     "status": r["status"], "check_in": (r["check_in"] or "")[:5]}
+                     "status": (r["cstatus"] if room else r["status"]), "check_in": (r["check_in"] or "")[:5],
+                     "photo": photo_url(r["sid"]) if r["has_photo"] else None}
                     for r in rows])
 
 
@@ -1708,7 +2032,7 @@ def api_summary():
 def display():
     """Full-screen gate display for a TV at the entrance (no login, like the public Today page)."""
     get_cfg()
-    return render_template("display.html")
+    return render_template("display.html", room=normalize_room(request.args.get("room")))
 
 
 @app.route("/simulate", methods=["POST"])
@@ -1913,14 +2237,23 @@ def save_student():
         with db() as conn:
             ensure_major(conn, f.get("major"))
             if (f.get("id") or "").isdigit():
+                sid = int(f["id"])
                 conn.execute("UPDATE students SET uid=?, student_code=?, name=?, major=?, year=?, "
-                             "chat_id=? WHERE id=?", vals + (int(f["id"]),))
+                             "chat_id=? WHERE id=?", vals + (sid,))
                 flash(_("Updated {name}.", name=name), "ok")
             else:
                 conn.execute("INSERT INTO students (uid, student_code, name, major, year, chat_id, "
                              "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                              vals + (get_cfg().now().isoformat(timespec="seconds"),))
+                sid = conn.execute("SELECT id FROM students WHERE uid = ?", (uid,)).fetchone()["id"]
                 flash(_("Registered {name} ({uid}).", name=name, uid=uid), "ok")
+            up = request.files.get("photo")
+            if up and up.filename:
+                try:
+                    save_photo(conn, sid, up)
+                except Exception as ex:
+                    print(f"[photo] {ex}")
+                    flash(_("That photo could not be read. Use a JPG or PNG."), "error")
     except IntegrityErrors:
         flash(_("Card {uid} is already registered to another student.", uid=uid), "error")
     return redirect(back)
@@ -1948,6 +2281,9 @@ def student_detail(sid):
             "SELECT day, check_in, check_out, status FROM attendance WHERE student_id = ? AND day BETWEEN ? AND ?",
             (sid, first.isoformat(), nxt.isoformat())).fetchall()}
         subjects = student_subjects(conn, cfg, sid)
+        leaves = conn.execute("SELECT * FROM leaves WHERE student_id = ? ORDER BY first_day DESC", (sid,)).fetchall()
+        has_photo = conn.execute("SELECT 1 FROM student_photos WHERE student_id = ?", (sid,)).fetchone() is not None
+        term = current_term(conn, cfg)
     since = (st["created_at"] or "")[:10]
 
     def status_of(ds):
@@ -1995,7 +2331,8 @@ def student_detail(sid):
     return render_template("student.html", active="students", st=st, weeks=weeks, days=days, c=c,
                            counted=counted, rate=rate, avg=avg, month_label=month_label,
                            prev_m=prev_m, next_m=next_m, this_m=today_.strftime("%Y-%m"),
-                           cur_m=first.strftime("%Y-%m"), since=since, subjects=subjects,
+                           cur_m=first.strftime("%Y-%m"), since=since, subjects=subjects, leaves=leaves,
+                           photo=photo_url(sid) if has_photo else None, term=term,
                            study=", ".join(x for x in ((st["major"] or "").strip(),
                                                        _("Year {n}", n=st["year"]) if st["year"] else "") if x))
 
@@ -2243,19 +2580,38 @@ def parse_hm(v):
     return f"{int(m.group(1)):02d}:{m.group(2)}" if m else None
 
 
+def user_lecturer_id():
+    """Lecturers only see their own subjects; admins see everything (None)."""
+    return g.lecturer["id"] if g.get("lecturer") else None
+
+
+def can_edit_class(c):
+    return bool(g.get("admin")) or bool(g.get("lecturer") and c["lecturer_id"] == g.lecturer["id"])
+
+
+def one_session(conn, tid, day):
+    rows = conn.execute(f"SELECT {TT_COLS}, cx.reason AS cancel_reason, cx.day AS cancel_day {TT_FROM}"
+                        "LEFT JOIN class_cancel cx ON cx.timetable_id = t.id AND cx.day = ? WHERE t.id = ?",
+                        (day, tid)).fetchall()
+    return rows[0] if rows else None
+
+
 @app.route("/classes")
 def classes_today():
     cfg = get_cfg()
     maybe_close_sessions()
     day = parse_day(request.args.get("date"))
+    lid = user_lecturer_id()
     with db() as conn:
-        sessions = sessions_for_day(conn, cfg, day)
-        low = low_attendance(conn, cfg)
+        sessions = sessions_for_day(conn, cfg, day, lecturer_id=lid)
+        low = low_attendance(conn, cfg, lecturer_id=lid)
         has_tt = conn.execute("SELECT 1 FROM timetable WHERE active = 1 LIMIT 1").fetchone() is not None
         hol = conn.execute("SELECT name FROM holidays WHERE day = ?", (day,)).fetchone()
-    tot = {k: sum(x[k] for x in sessions) for k in ("present", "late", "absent", "expected")}
+        term = current_term(conn, cfg)
+    live = [x for x in sessions if x["state"] != "cancelled"]
+    tot = {k: sum(x[k] for x in live) for k in ("present", "late", "absent", "excused", "expected")}
     return render_template("class_sessions.html", active="classes", day=day, sessions=sessions, low=low,
-                           has_tt=has_tt, holiday=hol["name"] if hol else None, tot=tot,
+                           has_tt=has_tt, holiday=hol["name"] if hol else None, tot=tot, term=term,
                            day_label=long_date(date.fromisoformat(day)),
                            is_today=day == cfg.now().date().isoformat())
 
@@ -2265,28 +2621,138 @@ def class_session(tid, day):
     cfg = get_cfg()
     day = parse_day(day)
     with db() as conn:
-        c = conn.execute(TT_SELECT + "WHERE t.id = ?", (tid,)).fetchone()
+        c = one_session(conn, tid, day)
         if c is None:
             return redirect(url_for("classes_today"))
         recs = {r["student_id"]: r for r in conn.execute(
-            "SELECT student_id, time, status FROM class_attendance WHERE timetable_id = ? AND day = ?",
+            "SELECT student_id, time, status, note, marked_by FROM class_attendance WHERE timetable_id = ? AND day = ?",
             (tid, day)).fetchall()}
-        starts = f"{day}T{c['start_time']}"
-        dmap = dept_map(conn)
-        students = [st for st in conn.execute("SELECT * FROM students ORDER BY name").fetchall()
-                    if (in_group(c, st, dmap) and (st["created_at"] or "") <= starts) or st["id"] in recs]
+        all_students = conn.execute("SELECT * FROM students ORDER BY name").fetchall()
+        roster = {st["id"] for st in session_roster(c, all_students, dept_map(conn), subject_overrides(conn), day)}
+        students = [st for st in all_students if st["id"] in roster or st["id"] in recs]
+        leaves = {st["id"]: leave_on(conn, st["id"], day) for st in students}
+        photos = photo_ids(conn)
     state = session_state(cfg, c, day)
-    order = {"Present": 0, "Late": 1, "Absent": 2, "Waiting": 3}
+    order = {"Present": 0, "Late": 1, "Excused": 2, "Absent": 3, "Waiting": 4}
     rows = []
     for st in students:
         r = recs.get(st["id"])
-        status = r["status"] if r else ("Absent" if state == "done" else "Waiting")
-        rows.append({"st": st, "status": status, "time": (r["time"] or "")[:5] if r else ""})
+        lv = leaves.get(st["id"])
+        if r:
+            status = r["status"]
+        elif lv:
+            status = "Excused"
+        else:
+            status = "Absent" if state == "done" else "Waiting"
+        rows.append({"st": st, "status": status, "time": (r["time"] or "")[:5] if r else "",
+                     "note": (r["note"] if r else None) or (lv["reason"] if lv and not r else None),
+                     "by": r["marked_by"] if r else None,
+                     "photo": photo_url(st["id"]) if st["id"] in photos else None})
     rows.sort(key=lambda x: (order.get(x["status"], 9), x["time"], x["st"]["name"]))
     cnt = {k: sum(x["status"] == k for x in rows) for k in order}
     return render_template("class_session.html", active="classes", c=c, day=day, rows=rows, cnt=cnt, state=state,
                            day_label=long_date(date.fromisoformat(day)), group=subject_label(c, _),
-                           late_after=class_late_after(cfg, c["start_time"]))
+                           late_after=class_late_after(cfg, c["start_time"]), can_edit=can_edit_class(c),
+                           is_past=day <= cfg.now().date().isoformat())
+
+
+@app.route("/classes/<int:tid>/<day>/mark", methods=["POST"])
+def mark_attendance(tid, day):
+    """A lecturer (of this subject) or an admin sets one student's status by hand."""
+    cfg = get_cfg()
+    day = parse_day(day)
+    back = url_for("class_session", tid=tid, day=day)
+    status = request.form.get("status")
+    note = (request.form.get("note") or "").strip()[:200] or None
+    try:
+        sid = int(request.form.get("student_id") or 0)
+    except ValueError:
+        sid = 0
+    if status not in ("Present", "Late", "Absent", "Excused", "clear") or not sid:
+        return redirect(back)
+    if day > cfg.now().date().isoformat():
+        flash(_("You can't mark a class that hasn't happened yet."), "error")
+        return redirect(back)
+    with db() as conn:
+        c = one_session(conn, tid, day)
+        if c is None or not can_edit_class(c):
+            flash(_("Only the lecturer of this subject or an admin can change attendance."), "error")
+            return redirect(back)
+        who = g.user["full_name"] or g.user["username"]
+        if status == "clear":
+            conn.execute("DELETE FROM class_attendance WHERE timetable_id = ? AND student_id = ? AND day = ?",
+                         (tid, sid, day))
+        else:
+            old = conn.execute("SELECT time FROM class_attendance WHERE timetable_id = ? AND student_id = ? AND day = ?",
+                               (tid, sid, day)).fetchone()
+            t = (old["time"] if old else None) or (c["start_time"] + ":00" if status in ("Present", "Late") else None)
+            if status in ("Absent", "Excused"):
+                t = None
+            conn.execute("INSERT INTO class_attendance (timetable_id, student_id, day, time, status, note, marked_by) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (timetable_id, student_id, day) DO UPDATE SET "
+                         "time = excluded.time, status = excluded.status, note = excluded.note, "
+                         "marked_by = excluded.marked_by", (tid, sid, day, t, status, note, who))
+    flash(_("Attendance updated."), "ok")
+    return redirect(back)
+
+
+@app.route("/classes/<int:tid>/<day>/cancel", methods=["POST"])
+def cancel_class(tid, day):
+    day = parse_day(day)
+    with db() as conn:
+        c = one_session(conn, tid, day)
+        if c is None or not can_edit_class(c):
+            return redirect(url_for("classes_today", date=day))
+        if conn.execute("SELECT 1 FROM class_closed WHERE timetable_id = ? AND day = ?", (tid, day)).fetchone():
+            # already counted: undo the absences it created
+            conn.execute("DELETE FROM class_attendance WHERE timetable_id = ? AND day = ?", (tid, day))
+        conn.execute("INSERT INTO class_cancel (timetable_id, day, reason) VALUES (?, ?, ?) "
+                     "ON CONFLICT (timetable_id, day) DO UPDATE SET reason = excluded.reason",
+                     (tid, day, (request.form.get("reason") or "").strip()[:200] or None))
+    flash(_("Class cancelled for {d}. Nobody is marked absent.", d=day), "ok")
+    return redirect(url_for("classes_today", date=day))
+
+
+@app.route("/classes/<int:tid>/<day>/uncancel", methods=["POST"])
+def uncancel_class(tid, day):
+    day = parse_day(day)
+    with db() as conn:
+        c = one_session(conn, tid, day)
+        if c is not None and can_edit_class(c):
+            conn.execute("DELETE FROM class_cancel WHERE timetable_id = ? AND day = ?", (tid, day))
+            conn.execute("DELETE FROM class_closed WHERE timetable_id = ? AND day = ?", (tid, day))
+            flash(_("Class is back on."), "ok")
+    return redirect(url_for("classes_today", date=day))
+
+
+@app.route("/classes/<int:tid>/<day>/reschedule", methods=["POST"])
+def reschedule_class(tid, day):
+    """Move one session: cancel it on `day` and add a one-off class at the new date / time / room."""
+    day = parse_day(day)
+    f = request.form
+    new_day = parse_day(f.get("new_day"), "x")
+    start, end = parse_hm(f.get("start_time")), parse_hm(f.get("end_time"))
+    with db() as conn:
+        c = one_session(conn, tid, day)
+        if c is None or not can_edit_class(c):
+            return redirect(url_for("classes_today", date=day))
+        room = normalize_room(f.get("room")) or c["room"]
+        if new_day == "x" or not (start and end and start < end):
+            flash(_("Choose a new date, and a start before the end."), "error")
+            return redirect(url_for("class_session", tid=tid, day=day))
+        err = slot_clash(conn, room, date.fromisoformat(new_day).weekday(), start, end, on_day=new_day)
+        if err:
+            flash(err, "error")
+            return redirect(url_for("class_session", tid=tid, day=day))
+        conn.execute("INSERT INTO class_cancel (timetable_id, day, reason) VALUES (?, ?, ?) "
+                     "ON CONFLICT (timetable_id, day) DO UPDATE SET reason = excluded.reason",
+                     (tid, day, f"Moved to {new_day} {start} {room}"))
+        conn.execute("DELETE FROM class_attendance WHERE timetable_id = ? AND day = ?", (tid, day))
+        conn.execute("INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at, on_day) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (c["subject_id"], date.fromisoformat(new_day).weekday(), start,
+                                                      end, room, "2000-01-01T00:00:00", new_day))
+    flash(_("Class moved to {d} {t}, room {r}.", d=new_day, t=start, r=room), "ok")
+    return redirect(url_for("classes_today", date=new_day))
 
 
 @app.route("/timetable")
@@ -2294,15 +2760,22 @@ def timetable():
     with db() as conn:
         sync_majors(conn)
         subjects = conn.execute(SUBJ_SELECT + "ORDER BY s.code").fetchall()
-        slots = conn.execute(TT_SELECT + "WHERE t.active = 1 ORDER BY t.weekday, t.start_time, t.room").fetchall()
+        slots = conn.execute(TT_SELECT + "WHERE t.active = 1 AND t.on_day IS NULL "
+                             "ORDER BY t.weekday, t.start_time, t.room").fetchall()
         departments = conn.execute("SELECT id, name FROM departments ORDER BY name").fetchall()
+        lecturers = conn.execute("SELECT id, username, full_name FROM admins WHERE role = 'lecturer' "
+                                 "ORDER BY COALESCE(full_name, username)").fetchall()
+        oneoffs = conn.execute(TT_SELECT + "WHERE t.active = 1 AND t.on_day IS NOT NULL AND t.on_day >= ? ORDER BY t.on_day, "
+                               "t.start_time", (get_cfg().now().date().isoformat(),)).fetchall()
         majors = conn.execute("SELECT m.name, d.name AS dept FROM majors m LEFT JOIN departments d "
                               "ON d.id = m.department_id ORDER BY COALESCE(d.name, '~'), m.name").fetchall()
     days = [{"n": i, "name": WEEKDAYS[i], "slots": [s for s in slots if s["weekday"] == i]} for i in range(7)]
     rooms = sorted({s["room"] for s in slots})
     labels = {s["id"]: subject_label(s, _) for s in subjects}
     return render_template("timetable.html", active="timetable", subjects=subjects, days=days, majors=majors,
-                           departments=departments, labels=labels, rooms=rooms, weekdays=WEEKDAYS, n_slots=len(slots))
+                           departments=departments, labels=labels, rooms=rooms, weekdays=WEEKDAYS, n_slots=len(slots),
+                           lecturers=lecturers, oneoffs=oneoffs,
+                           today=get_cfg().now().date().isoformat())
 
 
 @app.route("/subjects/save", methods=["POST"])
@@ -2331,18 +2804,27 @@ def save_subject():
             flash(_("Choose at least one major."), "error")
             return redirect(url_for("timetable"))
         majors = "|".join(dict.fromkeys(chosen))
-    vals = (code, name, (f.get("lecturer") or "").strip()[:80] or None,
-            (f.get("lecturer_chat_id") or "").strip()[:40] or None, year, dept_id, majors)
+    try:
+        lecturer_id = int(f.get("lecturer_id") or 0) or None
+    except ValueError:
+        lecturer_id = None
+    lecturer = (f.get("lecturer") or "").strip()[:80] or None
     try:
         with db() as conn:
+            if lecturer_id and not lecturer:
+                acc = conn.execute("SELECT username, full_name FROM admins WHERE id = ?", (lecturer_id,)).fetchone()
+                lecturer = (acc["full_name"] or acc["username"]) if acc else None
+            vals = (code, name, lecturer, (f.get("lecturer_chat_id") or "").strip()[:40] or None, year, dept_id,
+                    majors, lecturer_id)
             for m in (majors or "").split("|"):
                 ensure_major(conn, m)
             if f.get("id"):
                 conn.execute("UPDATE subjects SET code = ?, name = ?, lecturer = ?, lecturer_chat_id = ?, year = ?, "
-                             "department_id = ?, majors = ?, major = NULL WHERE id = ?", vals + (int(f["id"]),))
+                             "department_id = ?, majors = ?, lecturer_id = ?, major = NULL WHERE id = ?",
+                             vals + (int(f["id"]),))
             else:
                 conn.execute("INSERT INTO subjects (code, name, lecturer, lecturer_chat_id, year, department_id, "
-                             "majors, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             "majors, lecturer_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                              vals + (get_cfg().now().isoformat(timespec="seconds"),))
     except IntegrityErrors:
         flash(_("Subject code {c} already exists.", c=code), "error")
@@ -2359,29 +2841,43 @@ def delete_subject(sid):
     return redirect(url_for("timetable"))
 
 
+def slot_clash(conn, room, weekday, start, end, on_day=None, exclude_id=0):
+    """Error message if `room` is taken at that time (weekly classes, or on one date), else None."""
+    if on_day:
+        rows = [r for r in day_sessions(conn, on_day, "AND t.room = ? AND t.id != ?", (room, exclude_id))
+                if not r["cancel_day"]]
+    else:
+        rows = conn.execute(TT_SELECT + "WHERE t.active = 1 AND t.on_day IS NULL AND t.room = ? AND t.weekday = ? "
+                            "AND t.id != ?", (room, weekday, exclude_id)).fetchall()
+    for r in rows:
+        if r["start_time"] < end and r["end_time"] > start:
+            return _("Room {r} already has {c} at that time.", r=room, c=r["code"])
+    return None
+
+
 @app.route("/timetable/save", methods=["POST"])
 def save_slot():
     f = request.form
     start, end = parse_hm(f.get("start_time")), parse_hm(f.get("end_time"))
     room = normalize_room(f.get("room"))
+    on_day = parse_day(f.get("on_day"), "x") if f.get("on_day") else None   # one-off / make-up class
     try:
         subject_id, weekday = int(f.get("subject_id") or 0), int(f.get("weekday") or -1)
     except ValueError:
         subject_id, weekday = 0, -1
+    if on_day and on_day != "x":
+        weekday = date.fromisoformat(on_day).weekday()
     if not (start and end and start < end):
         flash(_("Start and end must be HH:MM, and the end after the start."), "error")
         return redirect(url_for("timetable"))
-    if not room or not subject_id or not 0 <= weekday <= 6:
+    if not room or not subject_id or not 0 <= weekday <= 6 or on_day == "x":
         flash(_("Choose a subject, a day and a room."), "error")
         return redirect(url_for("timetable"))
     now = get_cfg().now().isoformat(timespec="seconds")
     with db() as conn:
-        clash = conn.execute("SELECT s.code FROM timetable t JOIN subjects s ON s.id = t.subject_id "
-                             "WHERE t.active = 1 AND t.room = ? AND t.weekday = ? AND t.id != ? "
-                             "AND t.start_time < ? AND t.end_time > ?",
-                             (room, weekday, int(f.get("id") or 0), end, start)).fetchone()
+        clash = slot_clash(conn, room, weekday, start, end, on_day=on_day, exclude_id=int(f.get("id") or 0))
         if clash:
-            flash(_("Room {r} already has {c} at that time.", r=room, c=clash["code"]), "error")
+            flash(clash, "error")
             return redirect(url_for("timetable"))
         if f.get("id"):
             old = int(f["id"])
@@ -2390,8 +2886,10 @@ def save_slot():
                 conn.execute("UPDATE timetable SET active = 0 WHERE id = ?", (old,))
             else:
                 conn.execute("DELETE FROM timetable WHERE id = ?", (old,))
-        conn.execute("INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?)", (subject_id, weekday, start, end, room, now))
+        # a make-up class is usually added before its date; count it from its own start
+        conn.execute("INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at, on_day) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (subject_id, weekday, start, end, room,
+                                                      "2000-01-01T00:00:00" if on_day else now, on_day))
     flash(_("Class saved."), "ok")
     return redirect(url_for("timetable"))
 
@@ -2523,11 +3021,399 @@ def delete_major(mid):
     return redirect(url_for("departments"))
 
 
+# ----- my account (admins and lecturers) -----
+@app.route("/account")
+def account():
+    with db() as conn:
+        subjects = conn.execute(SUBJ_SELECT + "WHERE s.lecturer_id = ? ORDER BY s.code", (g.user["id"],)).fetchall()
+    return render_template("account.html", active="account", subjects=subjects)
+
+
+# ----- exam eligibility -----
+def eligibility_ctx(conn, cfg):
+    lid = user_lecturer_id()
+    subjects = conn.execute(SUBJ_SELECT + ("WHERE s.lecturer_id = ? " if lid else "") + "ORDER BY s.code",
+                            (lid,) if lid else ()).fetchall()
+    terms = conn.execute("SELECT * FROM terms ORDER BY start_day DESC").fetchall()
+    try:
+        term_id = int(request.args.get("term") or 0) or None
+    except ValueError:
+        term_id = None
+    term = current_term(conn, cfg, term_id)
+    try:
+        sid = int(request.args.get("subject") or 0)
+    except ValueError:
+        sid = 0
+    chosen = [s for s in subjects if s["id"] == sid] or subjects[:1]
+    return subjects, terms, term, chosen
+
+
+@app.route("/reports/eligibility")
+def eligibility_report():
+    cfg = get_cfg()
+    with db() as conn:
+        subjects, terms, term, chosen = eligibility_ctx(conn, cfg)
+        subj = chosen[0] if chosen else None
+        rows = eligibility(conn, cfg, subj, term["id"] if term else None) if subj else []
+    return render_template("eligibility.html", active="eligibility", subjects=subjects, terms=terms, term=term,
+                           subj=subj, rows=rows, label=subject_label(subj, _) if subj else "",
+                           ok=sum(r["eligible"] for r in rows), not_ok=sum(not r["eligible"] for r in rows))
+
+
+@app.route("/reports/eligibility.xlsx")
+def eligibility_xlsx():
+    """One sheet per subject (all subjects, or the lecturer's): rate and Eligible / Not eligible."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    cfg = get_cfg()
+    min_pct = cfg.int("class_min_percent")
+    wb = Workbook()
+    wb.remove(wb.active)
+    with db() as conn:
+        subjects, _terms, term, chosen = eligibility_ctx(conn, cfg)
+        todo = chosen if request.args.get("subject") else subjects
+        tname = term["name"] if term else _("All classes")
+        for subj in todo:
+            rows = eligibility(conn, cfg, subj, term["id"] if term else None)
+            ws = wb.create_sheet(re.sub(r"[\[\]:*?/\\]", "", subj["code"])[:31] or "Subject")
+            ws.append([f"{cfg['school_name']} · Exam eligibility"])
+            ws.append([f"{subj['code']} {subj['name']} · {subject_label(subj)} · {tname} · minimum {min_pct}%"])
+            ws.append([])
+            ws.append(["Student ID", "Name", "Major", "Year", "Classes", "On time", "Late", "Absent", "Excused",
+                       "Attendance", "Result"])
+            for c in ws[4]:
+                c.font = Font(bold=True, color="FFFFFF")
+                c.fill = PatternFill("solid", fgColor="3B82F6")
+            ws["A1"].font = Font(bold=True, size=14)
+            for r in rows:
+                st = r["st"]
+                ws.append([st["student_code"] or "", st["name"], st["major"] or "", st["year"] or "", r["held"],
+                           r["present"], r["late"], r["absent"], r["excused"],
+                           (r["pct"] / 100) if r["pct"] is not None else None,
+                           "Eligible" if r["eligible"] else "Not eligible"])
+                row = ws.max_row
+                ws.cell(row, 10).number_format = "0%"
+                ws.cell(row, 11).fill = PatternFill("solid", fgColor="DCFCE7" if r["eligible"] else "FEE2E2")
+            ws.append([])
+            ws.append(["Lecturer:", subj["lecturer"] or "", "", "", "Signature:", "", "", "Date:"])
+            for col, w in zip("ABCDEFGHIJK", (12, 28, 24, 6, 9, 9, 7, 8, 9, 11, 13)):
+                ws.column_dimensions[col].width = w
+            ws.freeze_panes = "A5"
+            for c in ws["J"]:
+                c.alignment = Alignment(horizontal="right")
+    if not wb.sheetnames:
+        wb.create_sheet("Empty")
+    buf = io.BytesIO()
+    wb.save(buf)
+    name = f"eligibility_{(term['name'] if term else 'all').replace(' ', '-')}.xlsx"
+    return Response(buf.getvalue(), headers={"Content-Disposition": f"attachment; filename={name}"},
+                    mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+# ----- one subject's students: repeaters, electives, exemptions -----
+@app.route("/subjects/<int:sid>")
+def subject_students(sid):
+    with db() as conn:
+        subj = conn.execute(SUBJ_SELECT + "WHERE s.id = ?", (sid,)).fetchone()
+        if subj is None:
+            return redirect(url_for("timetable"))
+        students = conn.execute("SELECT * FROM students ORDER BY name").fetchall()
+        dmap = dept_map(conn)
+        ov = subject_overrides(conn).get(sid, {})
+    rows, others = [], []
+    for st in students:
+        base = in_group(subj, st, dmap)
+        mode = ov.get(st["id"])
+        if (base and mode != "remove") or mode == "add":
+            rows.append({"st": st, "why": "added" if mode == "add" else "group"})
+        elif base and mode == "remove":
+            rows.append({"st": st, "why": "removed"})
+        else:
+            others.append(st)
+    rows.sort(key=lambda x: (x["why"] == "removed", x["st"]["name"]))
+    return render_template("subject_students.html", active="timetable", subj=subj, rows=rows, others=others,
+                           label=subject_label(subj, _),
+                           n_in=sum(r["why"] != "removed" for r in rows))
+
+
+@app.route("/subjects/<int:sid>/students", methods=["POST"])
+def subject_students_save(sid):
+    """mode=add: add students (repeaters / electives); remove: exempt one; reset: back to the group rule."""
+    f = request.form
+    mode = f.get("mode")
+    ids = [int(x) for x in f.getlist("student_id") if x.isdigit()]
+    with db() as conn:
+        for st_id in ids:
+            conn.execute("DELETE FROM subject_students WHERE subject_id = ? AND student_id = ?", (sid, st_id))
+            if mode in ("add", "remove"):
+                conn.execute("INSERT INTO subject_students (subject_id, student_id, mode) VALUES (?, ?, ?)",
+                             (sid, st_id, mode))
+    flash(_("Students updated."), "ok")
+    return redirect(url_for("subject_students", sid=sid))
+
+
+# ----- leave / permission (excused absence) -----
+@app.route("/students/<int:sid>/leave", methods=["POST"])
+def add_leave(sid):
+    f = request.form
+    first = parse_day(f.get("first_day"), "x")
+    last = parse_day(f.get("last_day") or f.get("first_day"), "x")
+    back = url_for("student_detail", sid=sid)
+    if "x" in (first, last) or last < first:
+        flash(_("Choose the first and last day of the leave."), "error")
+        return redirect(back)
+    reason = (f.get("reason") or "").strip()[:200] or None
+    with db() as conn:
+        conn.execute("INSERT INTO leaves (student_id, first_day, last_day, reason, created_by, created_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?)", (sid, first, last, reason, g.user["username"],
+                                                   get_cfg().now().isoformat(timespec="seconds")))
+        # classes already counted in that range: Absent -> Excused
+        n = conn.execute("UPDATE class_attendance SET status = 'Excused', note = ? WHERE student_id = ? "
+                         "AND day BETWEEN ? AND ? AND status = 'Absent'", (reason, sid, first, last)).rowcount
+    flash(_("Leave saved. {n} past absence(s) changed to excused.", n=max(n, 0)), "ok")
+    return redirect(back)
+
+
+@app.route("/leaves/<int:lid>/delete", methods=["POST"])
+def delete_leave(lid):
+    with db() as conn:
+        lv = conn.execute("SELECT * FROM leaves WHERE id = ?", (lid,)).fetchone()
+        if lv:
+            conn.execute("DELETE FROM leaves WHERE id = ?", (lid,))
+            conn.execute("UPDATE class_attendance SET status = 'Absent', note = NULL WHERE student_id = ? "
+                         "AND day BETWEEN ? AND ? AND status = 'Excused' AND marked_by IS NULL",
+                         (lv["student_id"], lv["first_day"], lv["last_day"]))
+    flash(_("Leave removed."), "ok")
+    return redirect(url_for("student_detail", sid=lv["student_id"]) if lv else url_for("students"))
+
+
+# ----- terms (semesters) and promoting students -----
+@app.route("/terms")
+def terms():
+    cfg = get_cfg()
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM terms ORDER BY start_day DESC").fetchall()
+        cur = current_term(conn, cfg)
+        years = conn.execute("SELECT year, COUNT(*) AS n FROM students WHERE year IS NOT NULL "
+                             "GROUP BY year ORDER BY year").fetchall()
+    return render_template("terms.html", active="terms", rows=rows, cur=cur, years=years,
+                           today=cfg.now().date().isoformat())
+
+
+@app.route("/terms/save", methods=["POST"])
+def save_term():
+    f = request.form
+    name = (f.get("name") or "").strip()[:80]
+    a, b = parse_day(f.get("start_day"), "x"), parse_day(f.get("end_day"), "x")
+    if not name or "x" in (a, b) or b < a:
+        flash(_("Give the term a name, a start and an end after the start."), "error")
+        return redirect(url_for("terms"))
+    with db() as conn:
+        clash = conn.execute("SELECT name FROM terms WHERE start_day <= ? AND end_day >= ? AND id != ?",
+                             (b, a, int(f.get("id") or 0))).fetchone()
+        if clash:
+            flash(_("These dates overlap with {t}.", t=clash["name"]), "error")
+            return redirect(url_for("terms"))
+        if (f.get("id") or "").isdigit():
+            conn.execute("UPDATE terms SET name = ?, start_day = ?, end_day = ? WHERE id = ?", (name, a, b, int(f["id"])))
+        else:
+            conn.execute("INSERT INTO terms (name, start_day, end_day, created_at) VALUES (?, ?, ?, ?)",
+                         (name, a, b, get_cfg().now().isoformat(timespec="seconds")))
+    flash(_("Term saved."), "ok")
+    return redirect(url_for("terms"))
+
+
+@app.route("/terms/<int:tid>/delete", methods=["POST"])
+def delete_term(tid):
+    with db() as conn:
+        conn.execute("DELETE FROM terms WHERE id = ?", (tid,))
+    flash(_("Term deleted. Attendance records are kept."), "ok")
+    return redirect(url_for("terms"))
+
+
+@app.route("/students/promote", methods=["POST"])
+def promote_students():
+    """New academic year: every student moves up one year, except those already in the final year."""
+    try:
+        final = max(1, min(8, int(request.form.get("final_year") or 4)))
+    except ValueError:
+        final = 4
+    with db() as conn:
+        save_settings(conn, {"final_year": final})
+        left = conn.execute("SELECT COUNT(*) AS n FROM students WHERE year >= ?", (final,)).fetchone()["n"]
+        n = conn.execute("SELECT COUNT(*) AS n FROM students WHERE year IS NOT NULL AND year < ?", (final,)).fetchone()["n"]
+        conn.execute("UPDATE students SET year = year + 1 WHERE year IS NOT NULL AND year < ?", (final,))
+    flash(_("{n} students moved up one year. {m} are in the final year (Year {f}) and were not changed.",
+            n=n, m=left, f=final), "ok")
+    return redirect(url_for("terms"))
+
+
+# ----- student photos (shown on the displays and the class list, against card sharing) -----
+def photo_ids(conn):
+    return {r["student_id"] for r in conn.execute("SELECT student_id FROM student_photos").fetchall()}
+
+
+def photo_sig(sid):
+    ensure_db()
+    return hmac.new(_secret_key.encode(), f"photo:{sid}".encode(), hashlib.sha256).hexdigest()[:20]
+
+
+def photo_url(sid):
+    """Signed URL: public pages and displays can show it, but ids can't be guessed."""
+    return url_for("student_photo", sid=sid, sig=photo_sig(sid))
+
+
+def save_photo(conn, sid, upload):
+    from PIL import Image, ImageOps
+    import base64
+    img = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGB")
+    side = min(img.size)
+    left, top = (img.width - side) // 2, max(0, (img.height - side) // 3)  # faces sit high in portraits
+    img = img.crop((left, top, left + side, top + side)).resize((320, 320), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=82)
+    data = base64.b64encode(buf.getvalue()).decode()
+    conn.execute("INSERT INTO student_photos (student_id, data, updated_at) VALUES (?, ?, ?) "
+                 "ON CONFLICT (student_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+                 (sid, data, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+
+@app.route("/photo/<int:sid>/<sig>.jpg")
+def student_photo(sid, sig):
+    import base64
+    if not hmac.compare_digest(sig, photo_sig(sid)):
+        return Response(status=404)
+    with db() as conn:
+        r = conn.execute("SELECT data FROM student_photos WHERE student_id = ?", (sid,)).fetchone()
+    if not r:
+        return Response(status=404)
+    return Response(base64.b64decode(r["data"]), mimetype="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.route("/students/<int:sid>/photo/delete", methods=["POST"])
+def delete_photo(sid):
+    with db() as conn:
+        conn.execute("DELETE FROM student_photos WHERE student_id = ?", (sid,))
+    flash(_("Photo removed."), "ok")
+    return redirect(url_for("student_detail", sid=sid))
+
+
+# ----- classroom display: /display?room=R201 -----
+@app.route("/api/room")
+def api_room():
+    """The class on now in a room, with counts, for the classroom display."""
+    cfg = get_cfg()
+    room = normalize_room(request.args.get("room"))
+    day = cfg.now().date().isoformat()
+    with db() as conn:
+        maybe_close_sessions()
+        xs = [x for x in sessions_for_day(conn, cfg, day, room=room) if x["state"] in ("live", "upcoming")]
+    if not xs:
+        return jsonify({"room": room, "session": None})
+    x = xs[0]
+    c = x["c"]
+    return jsonify({"room": room, "session": {
+        "code": c["code"], "subject": c["subject"], "start": c["start_time"], "end": c["end_time"],
+        "lecturer": c["lecturer"], "state": x["state"], "group": x["group"],
+        "present": x["present"], "late": x["late"], "expected": x["expected"],
+        "late_after": class_late_after(cfg, c["start_time"])}})
+
+
+# ----- Telegram bot: students send /me to see their own attendance -----
+def bot_reply(cfg, chat_id, text):
+    token = cfg.get("telegram_bot_token", "").strip()
+    if token:
+        try:
+            telegram_post(token, chat_id, text, timeout=5)
+        except Exception as ex:
+            print(f"[bot] {ex}")
+
+
+def me_text(conn, cfg, st):
+    e = html.escape
+    term = current_term(conn, cfg)
+    subs = student_subjects(conn, cfg, st["id"])
+    min_pct = cfg.int("class_min_percent")
+    today_ = cfg.now().date().isoformat()
+    gate = conn.execute("SELECT check_in, status FROM attendance WHERE student_id = ? AND day = ?",
+                        (st["id"], today_)).fetchone()
+    lines = [f"<b>{e(st['name'])}</b>" + (f" ({e(st['student_code'])})" if st["student_code"] else ""),
+             f"{e(study_label(st))} · {e(term['name']) if term else 'this term'}", ""]
+    if subs:
+        for x in subs:
+            mark = "" if x["pct"] is None else (" · OK" if x["pct"] >= min_pct else f" · BELOW {min_pct}%")
+            pct = "—" if x["pct"] is None else f"{x['pct']}%"
+            lines.append(f"<b>{e(x['code'])}</b> {e(x['name'])}: {pct} ({x['att']}/{x['held']}"
+                         + (f", {x['excused']} excused" if x["excused"] else "") + f"){mark}")
+    else:
+        lines.append("No class attendance yet this term.")
+    lines += ["", f"Today at the gate: {gate['check_in'][:5] + (' (late)' if gate['status'] == 'Late' else '')}"
+              if gate else "Today at the gate: not yet"]
+    return "\n".join(lines)
+
+
+@app.route("/api/telegram/<secret>", methods=["POST"])
+def api_telegram(secret):
+    """Telegram calls this for every message to the bot (set up from Settings -> Telegram)."""
+    with db() as conn:
+        cfg = load_settings(conn)
+        if not hmac.compare_digest(secret, cfg.get("telegram_webhook_secret") or "x"):
+            return Response("no\n", status=404)
+        upd = request.get_json(silent=True) or {}
+        msg = upd.get("message") or {}
+        chat = msg.get("chat") or {}
+        text = (msg.get("text") or "").strip().split("@")[0].split(" ")[0].lower()
+        if chat.get("type") != "private" or not text.startswith("/"):
+            return jsonify(ok=True)  # only private chats with the bot
+        cid = str(chat.get("id"))
+        sts = conn.execute("SELECT * FROM students WHERE chat_id = ?", (cid,)).fetchall()
+        if text in ("/me", "/attendance"):
+            reply = ("\n\n".join(me_text(conn, cfg, st) for st in sts) if sts else
+                     f"This Telegram account isn't linked to a student yet.\nYour chat ID is <code>{cid}</code> - "
+                     "give it to the office so they can add it to your student record.")
+        else:  # /start, /help, anything else
+            hello = f"Hi {html.escape(sts[0]['name'])}! " if sts else ""
+            reply = (f"{hello}This is the attendance bot of {html.escape(cfg['school_name'])}.\n"
+                     f"Your chat ID is <code>{cid}</code>" + (" (linked)." if sts else
+                                                              " - give it to the office to link your student record.")
+                     + "\n\nSend /me to see your attendance.")
+    bot_reply(cfg, cid, reply)
+    return jsonify(ok=True)
+
+
+@app.route("/settings/telegram-bot", methods=["POST"])
+def connect_bot():
+    """Point the bot's webhook at this site and register the /me command."""
+    cfg = get_cfg()
+    token = cfg.get("telegram_bot_token", "").strip()
+    if not token:
+        flash(_("Add the Telegram bot token first."), "error")
+        return redirect(url_for("settings"))
+    base = request.url_root.rstrip("/")
+    if ON_VERCEL:
+        base = "https://" + request.host
+    hook = f"{base}/api/telegram/{cfg['telegram_webhook_secret']}"
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/setWebhook",
+                          data={"url": hook, "allowed_updates": '["message"]'}, timeout=8)
+        requests.post(f"https://api.telegram.org/bot{token}/setMyCommands", timeout=8, json={"commands": [
+            {"command": "me", "description": "My attendance"},
+            {"command": "start", "description": "Show my chat ID"}]})
+        ok = r.ok and r.json().get("ok")
+        flash(_("Bot connected. Students can now send /me to the bot.") if ok else
+              _("Telegram error: {e}", e=r.text[:200]), "ok" if ok else "error")
+    except Exception as ex:
+        flash(_("Could not reach Telegram: {e}", e=ex), "error")
+    return redirect(url_for("settings"))
+
+
 # ----- settings -----
 @app.route("/settings")
 def settings():
     with db() as conn:
-        admins = conn.execute("SELECT id, username, created_at FROM admins ORDER BY id").fetchall()
+        admins = conn.execute("SELECT id, username, created_at, role, full_name FROM admins "
+                              "ORDER BY role, id").fetchall()
     return render_template("settings.html", active="settings", admins=admins)
 
 
@@ -2604,14 +3490,18 @@ def save_serial():
 def add_admin():
     username = (request.form.get("username") or "").strip()
     pw = request.form.get("password") or ""
+    role = "lecturer" if request.form.get("role") == "lecturer" else "admin"
+    full_name = (request.form.get("full_name") or "").strip()[:80] or None
     if not username or len(pw) < 8:
         flash(_("Username is required and the password must be at least 8 characters."), "error")
         return redirect(url_for("settings"))
     try:
         with db() as conn:
-            conn.execute("INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
-                         (username, generate_password_hash(pw), get_cfg().now().isoformat(timespec="seconds")))
-        flash(_("Admin {u} added.", u=username), "ok")
+            conn.execute("INSERT INTO admins (username, password_hash, created_at, role, full_name) "
+                         "VALUES (?, ?, ?, ?, ?)", (username, generate_password_hash(pw),
+                                                    get_cfg().now().isoformat(timespec="seconds"), role, full_name))
+        flash(_("Lecturer {u} added. Link them to subjects on the Timetable page.", u=username) if role == "lecturer"
+              else _("Admin {u} added.", u=username), "ok")
     except IntegrityErrors:
         flash(_("Username {u} already exists.", u=username), "error")
     return redirect(url_for("settings"))
@@ -2623,8 +3513,9 @@ def delete_admin(aid):
         flash(_("You can't delete your own account."), "error")
     else:
         with db() as conn:
+            conn.execute("UPDATE subjects SET lecturer_id = NULL WHERE lecturer_id = ?", (aid,))
             conn.execute("DELETE FROM admins WHERE id = ?", (aid,))
-        flash(_("Admin deleted."), "ok")
+        flash(_("Account deleted."), "ok")
     return redirect(url_for("settings"))
 
 
@@ -2632,16 +3523,16 @@ def delete_admin(aid):
 def change_password():
     new = request.form.get("new") or ""
     with db() as conn:
-        a = conn.execute("SELECT password_hash FROM admins WHERE id = ?", (g.admin["id"],)).fetchone()
+        a = conn.execute("SELECT password_hash FROM admins WHERE id = ?", (g.user["id"],)).fetchone()
         if not check_password_hash(a["password_hash"], request.form.get("current") or ""):
             flash(_("Current password is wrong."), "error")
         elif len(new) < 8:
             flash(_("New password must be at least 8 characters."), "error")
         else:
             conn.execute("UPDATE admins SET password_hash = ? WHERE id = ?",
-                         (generate_password_hash(new), g.admin["id"]))
+                         (generate_password_hash(new), g.user["id"]))
             flash(_("Password changed."), "ok")
-    return redirect(url_for("settings"))
+    return redirect(url_for("settings") if g.admin else url_for("account"))
 
 
 

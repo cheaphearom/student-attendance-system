@@ -25,7 +25,9 @@ You can run the same server in two ways:
 ```
 attendance/
   server/
-    app.py            Flask server + dashboard (Vercel entrypoint)
+    app.py            Flask server: routes, attendance rules, Telegram, reports (Vercel entrypoint)
+    templates/        dashboard pages (Jinja HTML): base, today, students, student, history, ...
+    static/           app.css (all styles), logo.png, favicon.png
     bridge.py         UNO serial -> hosted server forwarder (runs on your PC)
     test_app.py       acceptance tests
     requirements.txt  .env.example  vercel.json  .python-version

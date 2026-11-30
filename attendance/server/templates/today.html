@@ -1,0 +1,45 @@
+{% extends 'base.html' %}{% block title %}{{ _('Today') }}{% endblock %}{% block body %}
+{% include 'hero.html' %}
+<div class="layout" style="margin-bottom:22px">
+<div>{% include 'trend.html' %}</div>
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Recent scans') }}</h2><span class="live" id="live"><i></i><span>{{ _('Live') }}</span></span></div>
+<ul class="feed short" id="feed"><li><span></span><span class="mute">{{ _('Loading…') }}</span><span></span></li></ul>
+</div></div>
+<div class="layout">
+<div>{% include 'classes.html' %}</div>
+<aside class="stack-gap">
+{% if g.admin %}
+<div class="panel"><div class="panel-h"><h2>{{ _('Try a card') }}</h2></div><div class="panel-b">
+<form class="row" method="post" action="{{ url_for('simulate') }}">
+<div class="grow"><label for="uid" class="mute" style="font-weight:400">{{ _('Card UID, without a reader') }}</label><input id="uid" name="uid" placeholder="31C1BA75" required class="mono"></div><button>{{ _('Scan') }}</button></form>
+{% if last_reply %}<div class="result">{{ _('Reader would show:') }} <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ _({'IN':'In','OUT':'Out','INFO':'Again','DENY':'Denied'}.get(last_reply.split('|')[0], 'Denied')) }}</span></div>{% endif %}
+</div></div>
+<div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
+<p class="mute" style="margin:0 0 12px">{% if tg_ok %}{{ _('Messages go to the lecturer group, and to students who have a chat ID.') }}{% else %}{{ _('Not set up yet. Add the bot token and chat ID in') }} <a href="{{ url_for('settings') }}">{{ _('Settings') }}</a>.{% endif %}
+{% if serial_text %}<br>Arduino UNO: {{ serial_text }}{% endif %}</p>
+<form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">{{ _('Send test message') }}</button></form>
+</div></div>
+{% endif %}
+</aside></div>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LABEL = {IN:T['In'], OUT:T['Out'], INFO:T['Again'], DENY:T['Denied']};
+async function refresh(){
+  const live = document.getElementById('live');
+  try{
+    const r = await fetch('{{ url_for('api_scans') }}', {cache:'no-store'});
+    if(!r.ok) throw 0;
+    const data = await r.json();
+    document.getElementById('feed').innerHTML = data.length ? data.map(s => {
+      let who;
+      if (s.name) who = esc(s.name);
+      else if (s.uid) who = `${T['Unknown card']}<small><span class="uid">${esc(s.uid)}</span> · <a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">${T['Register']}</a></small>`;
+      else who = `<span class="mute">${T['Unknown card']}</span>`;
+      return `<li><span class="time">${esc(s.time.slice(0,5))}</span><span class="nm">${who}</span><span class="pill p-${esc(s.result)}">${LABEL[s.result] || esc(s.result)}</span></li>`;
+    }).join('') : `<li style="display:block" class="mute">${T['No cards scanned yet today.']}</li>`;
+    live.className = 'live'; live.lastElementChild.textContent = T['Live'];
+  }catch(e){ live.className = 'live off'; live.lastElementChild.textContent = T['Offline']; }
+}
+refresh(); setInterval(refresh, 8000);
+</script>{% endblock %}

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="{{ 'km' if g.get('lang') == 'km' else 'en' }}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ _('Attendance') }}{% endblock %} – {{ school }}</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;})();</script>
+<script>const T = {{ {'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied'), 'Unknown card': _('Unknown card'),
+  'Register': _('Register'), 'No cards scanned yet today.': _('No cards scanned yet today.'), 'Live': _('Live'), 'Offline': _('Offline'),
+  'Add student': _('Add student'), 'Edit student': _('Edit student'), 'Save changes': _('Save changes'),
+  'Register a new RFID card.': _('Register a new RFID card.'), 'Register card {uid}.': _('Register card {uid}.'),
+  'Are you sure?': _('Are you sure?'), 'Confirm': _('Confirm'), 'Copied': _('Copied')}|tojson }};</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v={{ asset_v }}"></head><body>
+{% if active %}
+<div class="shell" id="shell">
+<aside class="side" id="side">
+<a class="brand" href="{{ url_for('today') }}"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ _('Attendance') }}<small>{{ school }}</small></span></a>
+<nav class="nav" aria-label="{{ _('Menu') }}">
+<div class="nav-label">{{ _('Overview') }}</div>
+<a href="{{ url_for('today') }}" class="{{ 'on' if active=='today' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg> {{ _('Today') }}</a>
+<a href="{{ url_for('history') }}" class="{{ 'on' if active=='history' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg> {{ _('History') }}</a>
+{% if g.get('admin') %}
+<div class="nav-label">{{ _('Manage') }}</div>
+<a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg> {{ _('Students') }}</a>
+<a href="{{ url_for('holidays') }}" class="{{ 'on' if active=='holidays' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M12 12.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg> {{ _('Holidays') }}</a>
+<a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg> {{ _('Export') }}</a>
+<div class="nav-label">{{ _('System') }}</div>
+<a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg> {{ _('Settings') }}</a>
+{% endif %}
+</nav>
+</aside>
+<div class="backdrop" onclick="toggleNav(false)"></div>
+<div class="main-col">
+<header class="topbar">
+<button type="button" class="icon-btn menu-btn" aria-label="{{ _('Open menu') }}" onclick="toggleNav(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<div class="crumbs"><span>{{ school }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><b>{{ _({'today':'Today','history':'History','students':'Students','holidays':'Holidays','export':'Export','settings':'Settings'}[active]) }}</b></div>
+<div class="clock" title="{{ _('University time') }} ({{ cfg.timezone }})"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="clock"></span></div>
+<div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
+<button type="button" class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="{{ _('Dark mode') }}" title="{{ _('Dark mode') }} / {{ _('Light mode') }}"><svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+{% if g.get('admin') %}<a class="btn hdr-cta" href="{{ url_for('students', add=1) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg><span>{{ _('Add student') }}</span></a>{% endif %}
+{% if g.get('admin') %}<div class="user-menu">
+<button type="button" class="user-btn" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(this)"><span class="who"><strong>{{ g.admin.username }}</strong><small>{{ _('Administrator') }}</small></span><b>{{ g.admin.username[:1] }}</b></button>
+<div class="menu-pop" id="user-pop">
+<div class="mp-head"><b>{{ g.admin.username }}</b>{{ _('Administrator') }}</div>
+<a href="{{ url_for('settings') }}#admins">{{ _('Change password') }}</a>
+<a href="{{ url_for('logout') }}" class="danger">{{ _('Log out') }}</a>
+</div></div>
+<a class="icon-btn plain" href="{{ url_for('logout') }}" title="{{ _('Log out') }}" aria-label="{{ _('Log out') }}"><svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 17l5-5-5-5M19 12H9"/></svg></a>
+{% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">{{ _('Admin login') }}</a>{% endif %}
+</header>
+<main>
+{% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
+{% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+{% block body %}{% endblock %}
+</main>
+</div>
+</div>
+
+<dialog class="modal sm" id="confirm-dlg" aria-labelledby="confirm-title">
+<div class="m-b" style="padding-top:24px">
+<div class="danger-ic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
+<h2 id="confirm-title" style="margin-bottom:6px">{{ _('Are you sure?') }}</h2><p class="mute" id="confirm-text" style="margin:0"></p></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button type="button" class="danger" id="confirm-ok">{{ _('Confirm') }}</button></div>
+</dialog>
+
+<script>
+
+function toggleTheme(){const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}}
+function toggleNav(open){document.getElementById('shell').classList.toggle('nav-open', open);}
+function toggleUserMenu(btn){const p=document.getElementById('user-pop');const o=!p.classList.contains('open');p.classList.toggle('open',o);btn.setAttribute('aria-expanded',o);}
+document.addEventListener('click',e=>{const p=document.getElementById('user-pop');if(p&&!e.target.closest('.user-menu'))p.classList.remove('open');});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){toggleNav(false);const p=document.getElementById('user-pop');if(p)p.classList.remove('open');}});
+(function clock(){const el=document.getElementById('clock');if(!el)return;
+  const o={timeZone:{{ cfg.timezone|tojson }},weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'};
+  const mk=l=>{try{const f=new Intl.DateTimeFormat(l,o);return f.format(new Date())?f:null}catch(e){return null}};
+  const f=mk({{ ('km-KH' if g.get('lang') == 'km' else 'en-GB')|tojson }})||mk('en-GB');
+  const tick=()=>{try{el.textContent=f.format(new Date());}catch(e){}};if(f){tick();setInterval(tick,15000);}})();
+/* Forms with data-confirm="message" ask in a dialog before submitting. */
+document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f.dataset.confirmed)return;e.preventDefault();
+  const d=document.getElementById('confirm-dlg');document.getElementById('confirm-title').textContent=f.dataset.confirmTitle||T['Are you sure?'];
+  document.getElementById('confirm-text').textContent=f.dataset.confirm;const ok=document.getElementById('confirm-ok');
+  ok.textContent=f.dataset.confirmButton||T['Confirm'];ok.onclick=()=>{f.dataset.confirmed='1';d.close();f.requestSubmit?f.requestSubmit():f.submit();};d.showModal();});
+</script>
+{% else %}
+<div class="auth"><div class="auth-tools"><div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
+<button type="button" class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="{{ _('Dark mode') }}" title="{{ _('Dark mode') }} / {{ _('Light mode') }}"><svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div><div class="panel">
+{% if db_warning %}<div class="flash error">{{ db_warning }}</div>{% endif %}
+{% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+{% block auth %}{% endblock %}
+</div></div>
+<script>function toggleTheme(){const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}}</script>
+{% endif %}
+</body></html>

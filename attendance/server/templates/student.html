@@ -1,0 +1,74 @@
+{% extends 'base.html' %}{% block title %}{{ st.name }}{% endblock %}{% block body %}
+<a class="back" href="{{ url_for('students') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>{{ _('All students') }}</a>
+<div class="page-h">
+<div class="who big"><span class="av" aria-hidden="true">{{ st.name[:1] }}</span><div><h1>{{ st.name }}</h1>
+<p class="meta">{% if st.student_code %}<span>{{ st.student_code }}</span>{% endif %}{% if study %}<span>{{ study }}</span>{% endif %}<span class="mono">{{ st.uid }}</span>{% if st.chat_id %}<span>Telegram ✓</span>{% endif %}</p></div></div>
+<div class="row">
+<div class="month-nav">
+<a class="icon-btn" href="{{ url_for('student_detail', sid=st.id, month=prev_m) }}" aria-label="{{ _('Previous month') }}" title="{{ _('Previous month') }}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>
+<b>{{ month_label }}</b>
+{% if next_m %}<a class="icon-btn" href="{{ url_for('student_detail', sid=st.id, month=next_m) }}" aria-label="{{ _('Next month') }}" title="{{ _('Next month') }}"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>{% else %}<span class="icon-btn disabled" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>{% endif %}
+</div>
+{% if cur_m != this_m %}<a class="btn ghost" href="{{ url_for('student_detail', sid=st.id) }}">{{ _('This month') }}</a>{% endif %}
+<button type="button" class="ghost" onclick='openStudent({{ {"id": st.id, "uid": st.uid, "name": st.name, "student_code": st.student_code or "", "major": st.major or "", "year": st.year or "", "chat_id": st.chat_id or ""}|tojson }})'>{{ _('Edit') }}</button>
+</div></div>
+
+<section class="kpis">
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>{{ _('Attendance rate') }}</div>
+<p class="kpi-v num">{{ rate if rate is not none else '—' }}{% if rate is not none %}<span>%</span>{% endif %}</p>
+<div class="meter" style="margin:8px 0 6px"><span class="s-ok" style="width:{{ (100 * c.Present / counted) if counted else 0 }}%"></span><span class="s-late" style="width:{{ (100 * c.Late / counted) if counted else 0 }}%"></span></div>
+<p class="kpi-d">{{ _('{n} of {m} class days', n=c.Present + c.Late, m=counted) }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div>
+<p class="kpi-v num">{{ c.Present }}<span> {{ _('days') }}</span></p>
+<p class="kpi-d">{{ _('Average arrival') }}: <b class="num">{{ avg or '—' }}</b></p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
+<p class="kpi-v num">{{ c.Late }}<span> {{ _('days') }}</span></p><p class="kpi-d">{{ _('Late after') }} {{ cfg.late_after }}</p></div>
+<div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
+<p class="kpi-v num">{{ c.Absent }}<span> {{ _('days') }}</span></p><p class="kpi-d">{{ _('Registered') }} {{ since }}</p></div>
+</section>
+
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ month_label }}</h2>
+<div class="legend-s cal-legend"><span><i class="lg-green"></i>{{ _('On time') }}</span><span><i class="lg-late"></i>{{ _('Late') }}</span><span><i class="lg-bad"></i>{{ _('Absent') }}</span><span><i class="lg-hol"></i>{{ _('Holiday') }}</span><span><i class="lg-none"></i>{{ _('No class') }}</span></div></div>
+<div class="cal">
+{% for wd in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<div class="cal-wd">{{ _(wd) }}</div>{% endfor %}
+{% for week in weeks %}{% for d in week %}
+<div class="cal-d st-{{ d.status }}{{ ' out' if not d.in_month }}" title="{{ d.day }}{% if d.status in ('Present','Late','Absent') %} · {{ _('On time') if d.status == 'Present' else _(d.status) }}{% endif %}{% if d.time %} · {{ d.time }}{% endif %}">
+<span class="n">{{ d.n }}</span>{% if d.time %}<span class="t num">{{ d.time }}</span>{% elif d.status == 'Absent' %}<span class="t">✕</span>{% endif %}</div>
+{% endfor %}{% endfor %}
+</div>
+<p class="hint" style="padding:0 20px 16px;margin:0">{{ _('A class day is a day when at least one student scanned a card.') }}</p>
+</div>
+
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Day by day') }}</h2></div>
+{% if days %}<ul class="daylist">{% for d in days %}<li>
+<div><b>{{ d.label }}</b><small class="num">{% if d.check_in %}{{ _('Time in') }} {{ d.check_in[:5] }}{% endif %}{% if d.check_out %} · {{ _('Time out') }} {{ d.check_out[:5] }}{% endif %}</small></div>
+<span class="pill p-{{ d.status }}">{{ _('On time') if d.status == 'Present' else _(d.status) }}</span></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('No class days in this month yet.') }}</p>{% endif %}
+</div>
+</div>
+
+<dialog class="modal" id="student-dlg" aria-labelledby="sd-title">
+<form method="post" action="{{ url_for('save_student') }}">
+<div class="m-h"><div><h2 id="sd-title">{{ _('Edit student') }}</h2><p id="sd-sub">{{ st.name }}</p></div>
+<button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-b"><input type="hidden" name="id" id="sd-id"><input type="hidden" name="next" value="{{ request.path }}">
+<div class="f2">
+<div class="full"><label for="sd-name">{{ _('Full name') }}</label><input id="sd-name" name="name" required></div>
+<div><label for="sd-uid">{{ _('Card UID') }}</label><input id="sd-uid" name="uid" class="mono" required></div>
+<div><label for="sd-code">{{ _('Student ID') }}</label><input id="sd-code" name="student_code"></div>
+<div><label for="sd-major">{{ _('Major') }}</label><input id="sd-major" name="major"></div>
+<div><label for="sd-year">{{ _('Year') }}</label><select id="sd-year" name="year" style="width:100%"><option value="">—</option>{% for y in range(1, 7) %}<option value="{{ y }}">{{ _('Year {n}', n=y) }}</option>{% endfor %}</select></div>
+<div class="full"><label for="sd-chat">{{ _("Student's Telegram chat ID") }}</label><input id="sd-chat" name="chat_id" placeholder="{{ _('Optional') }}"></div>
+</div></div>
+<div class="m-f"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Save changes') }}</button></div>
+</form></dialog>
+<script>
+function openStudent(s){
+  for (const [k, id] of [['id','sd-id'],['uid','sd-uid'],['name','sd-name'],['student_code','sd-code'],['major','sd-major'],['year','sd-year'],['chat_id','sd-chat']])
+    document.getElementById(id).value = s[k] ?? '';
+  document.getElementById('student-dlg').showModal();
+}
+</script>{% endblock %}

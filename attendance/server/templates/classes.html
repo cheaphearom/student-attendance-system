@@ -1,0 +1,13 @@
+{% if groups %}<div class="panel">
+{% for g_name, g_rows in groups %}<section class="cls">
+<div class="cls-h"><h2>{{ g_name }}</h2><span class="badge num">{{ _('{a} of {b} in', a=g_rows|rejectattr('status','equalto','Absent')|list|length, b=g_rows|length) }}</span></div>
+<div class="tw"><table class="roll">
+<colgroup><col><col style="width:110px"><col class="hide-sm" style="width:110px"><col style="width:120px"></colgroup>
+<thead><tr><th>{{ _('Student') }}</th><th>{{ _('Time in') }}</th><th class="hide-sm">{{ _('Time out') }}</th><th>{{ _('Status') }}</th></tr></thead>
+<tbody>{% for r in g_rows %}<tr>
+<td><div class="who"><span class="av {{ r.status }}" aria-hidden="true">{{ r.name[:1] }}</span><div>{% if g.admin %}<a class="plain-link" href="{{ url_for('student_detail', sid=r.id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}{% if r.student_code %}<small>{{ r.student_code }}</small>{% endif %}</div></div></td>
+<td class="t{{ ' empty' if not r.check_in }}">{{ r.check_in[:5] if r.check_in else '—' }}</td>
+<td class="t hide-sm{{ ' empty' if not r.check_out }}">{{ r.check_out[:5] if r.check_out else '—' }}</td>
+<td><span class="pill p-{{ r.status }}">{{ _('On time') if r.status == 'Present' else _(r.status) }}</span></td>
+</tr>{% endfor %}</tbody></table></div></section>{% endfor %}
+</div>{% endif %}

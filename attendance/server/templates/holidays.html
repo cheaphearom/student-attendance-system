@@ -1,0 +1,19 @@
+{% extends 'base.html' %}{% block title %}{{ _('Holidays') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Holidays') }}</h1><p>{{ _('Holidays never count as absent, even if some students scan a card.') }}</p></div></div>
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Upcoming') }}</h2><span class="badge num">{{ upcoming|length }}</span></div>
+{% if upcoming %}<ul class="daylist">{% for h in upcoming %}<li><div><b>{{ h.name }}</b><small>{{ h.label }}</small></div>
+<form method="post" action="{{ url_for('delete_holiday', day=h.day) }}" data-confirm-title="{{ _('Remove holiday {d}?', d=h.day) }}" data-confirm="{{ h.name }}" data-confirm-button="{{ _('Remove') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ h.day }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('No holidays added yet.') }}</p>{% endif %}
+{% if past %}<div class="panel-h" style="border-top:1px solid var(--line-2)"><h2>{{ _('Past') }}</h2></div>
+<ul class="daylist">{% for h in past %}<li><div><b>{{ h.name }}</b><small>{{ h.label }}</small></div>
+<form method="post" action="{{ url_for('delete_holiday', day=h.day) }}" data-confirm-title="{{ _('Remove holiday {d}?', d=h.day) }}" data-confirm="{{ h.name }}" data-confirm-button="{{ _('Remove') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ h.day }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form></li>{% endfor %}</ul>{% endif %}
+</div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Add holiday') }}</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('add_holiday') }}">
+<div class="field"><label for="hn">{{ _('Holiday name') }}</label><input id="hn" name="name" required maxlength="80" placeholder="Khmer New Year"></div>
+<div class="field"><label for="hf">{{ _('First day') }}</label><input id="hf" type="date" name="first" required></div>
+<div class="field"><label for="hl">{{ _('Last day') }}</label><input id="hl" type="date" name="last"><div class="hint">{{ _('Leave empty for a single day') }}</div></div>
+<button style="width:100%">{{ _('Add holiday') }}</button></form></div></div>
+</div>{% endblock %}

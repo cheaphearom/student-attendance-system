@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}{{ _('Set up') }}{% endblock %}{% block auth %}
+<p class="brand"><img class="logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="36" height="36"><span>{{ _('Attendance') }}<small>{{ _('First-time setup') }}</small></span></p>
+<h1 style="font-size:22px;margin:0 0 6px">{{ _('Create the admin account') }}</h1>
+<p class="mute" style="margin:0 0 20px">{{ _('You only do this once. After that, this page is closed and admins sign in with the account below.') }}</p>
+<form method="post">
+<div class="field"><label for="school_name">{{ _('University name') }}</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
+<div class="field"><label for="username">{{ _('Username') }}</label><input id="username" name="username" required autocomplete="username" value="admin"></div>
+<div class="field"><label for="password">{{ _('Password') }}</label><input id="password" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="hint">{{ _('At least 8 characters.') }}</div></div>
+<div class="field"><label for="password2">{{ _('Repeat password') }}</label><input id="password2" type="password" name="password2" required minlength="8" autocomplete="new-password"></div>
+<button style="width:100%;margin-top:6px">{{ _('Create account') }}</button></form>{% endblock %}

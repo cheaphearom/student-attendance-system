@@ -542,8 +542,21 @@ def telegram_post(token, chat_id, text, timeout=10):
     }, timeout=timeout)
 
 
-def _telegram_send_one(token, chat_id, text, timeout):
+def telegram_post_photo(token, chat_id, png, caption, timeout=10):
+    return requests.post(f"https://api.telegram.org/bot{token}/sendPhoto", data={
+        "chat_id": chat_id, "caption": caption, "parse_mode": "HTML",
+    }, files={"photo": ("attendance.png", png, "image/png")}, timeout=timeout)
+
+
+def _telegram_send_one(token, chat_id, text, timeout, photo=None):
+    """Send a photo card with `text` as caption (or plain text if no photo).
+    Falls back to a text message if the photo upload fails."""
     try:
+        if photo:
+            r = telegram_post_photo(token, chat_id, photo, text, timeout)
+            if r.status_code == 200:
+                return
+            print(f"[telegram] {chat_id}: photo HTTP {r.status_code} {r.text[:200]} - sending text instead")
         r = telegram_post(token, chat_id, text, timeout)
         if r.status_code != 200:
             print(f"[telegram] {chat_id}: HTTP {r.status_code} {r.text[:200]}")
@@ -551,7 +564,7 @@ def _telegram_send_one(token, chat_id, text, timeout):
         print(f"[telegram] {chat_id}: {e}")
 
 
-def telegram_notify(cfg, text, student_chat_id=None, staff=True):
+def telegram_notify(cfg, text, student_chat_id=None, staff=True, photo=None):
     """Fire-and-forget. Never raises.
 
     Local server: pure background threads, the scan reply is never delayed.
@@ -569,7 +582,7 @@ def telegram_notify(cfg, text, student_chat_id=None, staff=True):
     if student_chat_id and student_chat_id.strip() and student_chat_id.strip() not in chat_ids:
         chat_ids.append(student_chat_id.strip())
     threads = [threading.Thread(target=_telegram_send_one, daemon=True,
-                                args=(token, cid, text, (2, 3) if ON_VERCEL else 10)) for cid in chat_ids]
+                                args=(token, cid, text, (2, 4) if ON_VERCEL else 10, photo)) for cid in chat_ids]
     for t in threads:
         t.start()
     if ON_VERCEL:
@@ -587,31 +600,49 @@ def study_label(st):
     return major or (f"Year {year}" if year else "-")
 
 
+# Telegram messages are image cards (cards.py) with a short plain-text caption.
 def msg_check_in(cfg, st, day, t, late):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
-    status = "⚠️ <b>LATE</b>" if late else "🟢 On time"
-    return (f"✅ <b>Check-in</b> — {e(cfg['school_name'])}\n"
-            f"👤 {e(st['name'])}{code}\n"
-            f"🎓 {e(study_label(st))}\n"
-            f"🕒 {day} {t}\n"
-            f"{status}")
+    return (f"<b>Check-in · {'Late' if late else 'On time'}</b>\n"
+            f"{e(st['name'])}{code}\n"
+            f"{e(study_label(st))}\n"
+            f"{day} {t[:5]} · {e(cfg['school_name'])}")
 
 
 def msg_check_out(cfg, st, day, t, check_in):
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
-    return (f"🏠 <b>Check-out</b> — {e(cfg['school_name'])}\n"
-            f"👤 {e(st['name'])}{code}\n"
-            f"🎓 {e(study_label(st))}\n"
-            f"🕒 {day} {t}\n"
-            f"Arrived at {check_in}")
+    return (f"<b>Check-out</b>\n"
+            f"{e(st['name'])}{code}\n"
+            f"{e(study_label(st))}\n"
+            f"{day} {t[:5]} · arrived {check_in} · {e(cfg['school_name'])}")
 
 
 def msg_unknown(cfg, uid, day, t):
-    return (f"🚫 <b>Unknown card scanned</b> — {html.escape(cfg['school_name'])}\n"
-            f"UID: <code>{html.escape(uid)}</code>\n"
-            f"🕒 {day} {t}")
+    return (f"<b>Unknown card</b>\n"
+            f"UID <code>{html.escape(uid)}</code> is not registered\n"
+            f"{day} {t[:5]} · {html.escape(cfg['school_name'])}")
+
+
+def card_png(kind, cfg, name, sub, hm, date_line, status, header):
+    """Image card for Telegram, or None if it can't be drawn (then text is sent)."""
+    try:
+        import cards
+        return cards.render_card(kind, cfg["school_name"], name, sub, hm, date_line, status, header=header)
+    except Exception as ex:
+        print(f"[telegram] card not drawn: {ex}")
+        return None
+
+
+def card_sub(st):
+    parts = [st["student_code"] or "", study_label(st) if (st["major"] or st["year"]) else ""]
+    return "  ·  ".join(p for p in parts if p)
+
+
+def english_date(day):
+    d = date.fromisoformat(day)
+    return f"{d:%A}, {d.day} {d:%B %Y}"
 
 
 # ---------------------------------------------------------------------------
@@ -642,7 +673,8 @@ def process_scan(raw_uid, source="unknown", at=None):
             st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
             if st is None:
                 result, reply = "DENY", fmt_reply("DENY", "Unknown card", uid)
-                notify = (msg_unknown(cfg, uid, day, hms), None)
+                notify = (msg_unknown(cfg, uid, day, hms), None,
+                          ("unknown", "Unknown card", f"Card UID  {uid}  ·  not registered", hm, english_date(day), "Unknown", "Security"))
             else:
                 name = lcd_name(st["name"])
                 last = conn.execute(
@@ -670,7 +702,9 @@ def process_scan(raw_uid, source="unknown", at=None):
                         (st["id"], day, hms, "Late" if late else "Present"))
                     result = "IN"
                     reply = fmt_reply("IN", f"Hi {name}", f"IN {hm} {'LATE' if late else 'OK'}")
-                    notify = (msg_check_in(cfg, st, day, hms, late), st["chat_id"])
+                    notify = (msg_check_in(cfg, st, day, hms, late), st["chat_id"],
+                              ("late" if late else "ontime", st["name"], card_sub(st), hm, english_date(day),
+                               "Late" if late else "On time", "Check-in"))
                 elif att["check_out"]:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Done for today")
                 else:
@@ -679,7 +713,9 @@ def process_scan(raw_uid, source="unknown", at=None):
                         conn.execute("UPDATE attendance SET check_out = ? WHERE id = ?", (hms, att["id"]))
                         result = "OUT"
                         reply = fmt_reply("OUT", f"Bye {name}", f"OUT {hm}")
-                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["chat_id"])
+                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["chat_id"],
+                                  ("out", st["name"], card_sub(st), hm,
+                                   f"Arrived {att['check_in'][:5]}  ·  {english_date(day)}", "Check-out", "Check-out"))
                     else:
                         result = "INFO"
                         reply = fmt_reply("INFO", f"Hi {name}", f"Already IN {att['check_in'][:5]}")
@@ -688,10 +724,11 @@ def process_scan(raw_uid, source="unknown", at=None):
                          (uid, ts.isoformat(timespec="seconds"), result, source))
 
     if notify:
-        text, chat = notify
+        text, chat, card = notify
         if at:
-            text += "\n📶 <i>Saved offline by the reader, sent later</i>"
-        telegram_notify(cfg, text, chat)
+            text += "\n<i>Saved offline by the reader, sent later</i>"
+        photo = card_png(card[0], cfg, *card[1:]) if cfg.get("telegram_bot_token") else None
+        telegram_notify(cfg, text, chat, photo=photo)
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -1099,9 +1136,13 @@ def test_telegram():
         flash(_("Add the Telegram bot token and chat ID in Settings first."), "error")
         return redirect(url_for("settings"))
     try:
-        r = telegram_post(token, chat_id,
-                          f"🔔 <b>Test message</b> — {html.escape(cfg['school_name'])}\n"
-                          f"Attendance bot is working! 🕒 {cfg.now():%Y-%m-%d %H:%M:%S}")
+        now = cfg.now()
+        caption = (f"<b>Test message</b>\nThe attendance bot is connected.\n"
+                   f"{now:%Y-%m-%d %H:%M} · {html.escape(cfg['school_name'])}")
+        png = card_png("info", cfg, "Telegram is connected", "Check-in and check-out messages will look like this",
+                       now.strftime("%H:%M"), english_date(now.date().isoformat()), "Test", "Test message")
+        r = (telegram_post_photo(token, chat_id, png, caption) if png
+             else telegram_post(token, chat_id, caption))
         if r.ok:
             flash(_("Test message sent ✔"), "ok")
         else:
@@ -1739,10 +1780,10 @@ def build_summary(cfg, day):
     d = date.fromisoformat(day)
     late = [r for r in rows if r["status"] == "Late"]
     absent = [r for r in rows if r["status"] == "Absent"]
-    lines = [f"📊 <b>Daily attendance</b> — {e(cfg['school_name'])}",
-             f"🗓 {d:%A}, {d.day} {d:%B %Y}",
-             f"✅ Arrived {len(arrived)}/{len(rows)} · 🟢 On time {len(arrived) - len(late)} · "
-             f"⚠️ Late {len(late)} · ❌ Absent {len(absent)}", ""]
+    lines = [f"<b>Daily attendance · {e(cfg['school_name'])}</b>",
+             f"{d:%A}, {d.day} {d:%B %Y}",
+             f"Arrived <b>{len(arrived)}/{len(rows)}</b> · On time {len(arrived) - len(late)} · "
+             f"Late {len(late)} · Absent {len(absent)}", ""]
     groups = {}
     for r in rows:
         key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
@@ -1756,12 +1797,12 @@ def build_summary(cfg, day):
         label, rs = groups[k]
         g_abs = [r for r in rs if r["status"] == "Absent"]
         g_late = [r for r in rs if r["status"] == "Late"]
-        ok = "" if (g_abs or g_late) else " ✓"
-        lines.append(f"🎓 <b>{e(label)}</b> — {len(rs) - len(g_abs)}/{len(rs)}{ok}")
+        ok = "" if (g_abs or g_late) else " · all on time"
+        lines.append(f"<b>{e(label)}</b> — {len(rs) - len(g_abs)}/{len(rs)}{ok}")
         if g_abs:
-            lines.append(f"   ❌ Absent: {names(g_abs)}")
+            lines.append(f"   Absent: {names(g_abs)}")
         if g_late:
-            lines.append(f"   ⚠️ Late: {names(g_late, True)}")
+            lines.append(f"   Late: {names(g_late, True)}")
     text = "\n".join(lines)
     return text if len(text) < 4000 else text[:3990] + "…"
 

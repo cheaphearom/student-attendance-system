@@ -101,8 +101,15 @@ Every pin is a `#define` at the top of each `.ino`. Change them there.
 5. On the dashboard open **Settings → Telegram**, paste the bot token and the chat ID, click **Save**, then
    **Send test message**.
 
-Messages sent: ✅ check-in (on time / ⚠️ LATE), 🏠 check-out with arrival time, 🚫 unknown card (lecturer group only).
-Each message shows the student's major and year, e.g. 🎓 Computer Science, Year 2.
+Each scan is sent as an **image card** with the school logo: green for on time, amber for late, blue for check-out,
+red for an unknown card (lecturer group only). The card shows the name (Khmer works), student ID, major and year,
+the time and the date; a short text caption under it keeps the message searchable. If Telegram rejects the photo,
+the same text is sent on its own. Cards are drawn on the server with Pillow and the bundled Kantumruy Pro font
+(`server/static/fonts`, SIL Open Font License).
+
+**Bot and channel picture.** Use `server/static/telegram-avatar.png` (also at `https://<your-site>/static/telegram-avatar.png`):
+- Bot: @BotFather → `/setuserpic` → choose your bot → send the image as a photo.
+- Channel or group: open it → name at the top → **Edit** (pencil) → **Set photo** → choose the image → **Save**.
 
 ---
 

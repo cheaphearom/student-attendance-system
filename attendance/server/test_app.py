@@ -161,7 +161,7 @@ class AttendanceTest(unittest.TestCase):
     def test_telegram_recipients(self):
         sent = []
         orig = appmod._telegram_send_one
-        appmod._telegram_send_one = lambda token, chat_id, text, timeout: sent.append((chat_id, text))
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text))
         try:
             set_settings(telegram_bot_token="T", telegram_chat_id="-100staff")
             st = {"name": "សុខា Sokha", "student_code": "S001", "major": "Computer Science", "year": 2}
@@ -170,7 +170,8 @@ class AttendanceTest(unittest.TestCase):
             appmod.telegram_notify(cfg, appmod.msg_check_in(cfg, st, "2026-11-30", "07:10:00", False), "777")
             import time; time.sleep(0.2)
             self.assertEqual(sorted(c for c, _ in sent), ["-100staff", "777"])  # lecturer group + student
-            self.assertIn("🎓 Computer Science, Year 2", sent[0][1])
+            self.assertIn("Computer Science, Year 2", sent[0][1])
+            self.assertNotIn("🎓", sent[0][1])  # plain captions, no emoji
         finally:
             appmod._telegram_send_one = orig
             set_settings(telegram_bot_token="", telegram_chat_id="")
@@ -299,7 +300,9 @@ class AttendanceTest(unittest.TestCase):
         class R:
             ok, status_code = True, 200
         orig = appmod.telegram_post
+        orig_one = appmod._telegram_send_one
         appmod.telegram_post = lambda token, chat, text, timeout=10: sent.append((chat, text)) or R()
+        appmod._telegram_send_one = lambda *a, **k: None    # scan notifications: don't touch the network
         try:
             self.login()
             self.c.post("/students/save", data={"uid": "A9A9A9A9", "name": "Summary Here", "major": "Music", "year": "1"})
@@ -323,6 +326,7 @@ class AttendanceTest(unittest.TestCase):
             self.assertIn("Summary sent", r.data.decode())
         finally:
             appmod.telegram_post = orig
+            appmod._telegram_send_one = orig_one
             set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
 
     def test_offline_scan_with_tap_time(self):
@@ -424,6 +428,30 @@ class AttendanceTest(unittest.TestCase):
         self.c.set_cookie("lang", "km")
         self.assertIn("សូមស្កេនកាតរបស់អ្នក", self.c.get("/display").data.decode())
         self.c.set_cookie("lang", "en")
+
+    def test_telegram_image_cards(self):
+        sent = []
+        orig = appmod._telegram_send_one
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text, photo))
+        try:
+            self.login()
+            self.c.post("/students/save", data={"uid": "CA4DCA4D", "name": "ស្រីនាង Card Test", "student_code": "CT1",
+                                                 "major": "Design", "year": "1"})
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100staff")
+            self.scan("CA4DCA4D")
+            self.scan("0BADCA4D")                              # unknown card
+            import time as _t; _t.sleep(0.5)
+            checkin = next(x for x in sent if "Card Test" in x[1])
+            unknown = next(x for x in sent if "Unknown card" in x[1])
+            for _chat, text, photo in (checkin, unknown):
+                self.assertTrue(photo and photo[:8] == b"\x89PNG\r\n\x1a\n", "card should be a PNG")
+                self.assertFalse(any(ch in text for ch in "✅👤🎓🕒🚫"))
+            from PIL import Image
+            import io as _io
+            self.assertEqual(Image.open(_io.BytesIO(checkin[2])).size, (1000, 460))
+        finally:
+            appmod._telegram_send_one = orig
+            set_settings(telegram_bot_token="", telegram_chat_id="")
 
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")

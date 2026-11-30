@@ -10,10 +10,17 @@ UNO is plugged into. It reads "UID:XXXXXXXX" lines from the UNO, POSTs them to
 
 YOUR_KEY is the "Device API key" shown on the dashboard's Settings page.
 
+Offline mode: if the server can't be reached, the scan is saved in
+bridge_queue.jsonl (next to this file) with the real tap time, the UNO shows
+"Saved offline", and the saved scans are sent automatically - oldest first -
+as soon as the server answers again.
+
 Not needed when you run app.py locally with the UNO serial port set in Settings: the local server
 reads the serial port itself.
 """
 import argparse
+import json
+import os
 import threading
 import time
 
@@ -28,6 +35,8 @@ ap.add_argument("--key", required=True, help="Device API key from the dashboard'
 ap.add_argument("--device", default="uno-bridge")
 ap.add_argument("--timeout", type=float, default=3.5,
                 help="seconds to wait for the server (UNO gives up after 4 s)")
+ap.add_argument("--queue", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge_queue.jsonl"),
+                help="file for scans saved while the server is offline")
 ap.add_argument("--keepalive", type=int, default=240,
                 help="ping the server every N seconds to avoid cold starts (0 = off)")
 args = ap.parse_args()
@@ -47,21 +56,82 @@ def keepalive():
         time.sleep(args.keepalive)
 
 
-def forward(uid):
+send_lock = threading.Lock()  # keeps saved scans and new scans in order
+
+
+def post(uid, ts=None):
+    """One scan to the server. Returns the reply line, or None if unreachable."""
+    data = {"uid": uid, "device": args.device}
+    if ts:
+        data["ts"] = str(int(ts))
     try:
-        r = http.post(SCAN_URL, data={"uid": uid, "device": args.device}, timeout=args.timeout)
-        line = r.text.strip().splitlines()[0] if r.text.strip() else ""
-        if line.split("|")[0] in ("IN", "OUT", "INFO", "DENY"):
-            return line
-        print(f"[bridge] unexpected reply HTTP {r.status_code}: {r.text[:100]!r}")
-        return "DENY|Server error|"
+        r = http.post(SCAN_URL, data=data, timeout=args.timeout)
     except Exception as e:
         print(f"[bridge] server unreachable: {e}")
-        return "DENY|Server offline|"
+        return None
+    line = r.text.strip().splitlines()[0] if r.text.strip() else ""
+    if line.split("|")[0] in ("IN", "OUT", "INFO", "DENY"):
+        return line
+    print(f"[bridge] unexpected reply HTTP {r.status_code}: {r.text[:100]!r}")
+    return None if r.status_code >= 500 else "DENY|Server error|"
+
+
+def load_queue():
+    try:
+        with open(args.queue, encoding="utf-8") as f:
+            return [json.loads(x) for x in f if x.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def save_queue(items):
+    tmp = args.queue + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for it in items:
+            f.write(json.dumps(it) + "\n")
+    os.replace(tmp, args.queue)
+
+
+def flush_queue():
+    """Send saved scans oldest first; stop at the first failure. True when empty."""
+    items = load_queue()
+    while items:
+        reply = post(items[0]["uid"], items[0]["ts"])
+        if reply is None:
+            save_queue(items)
+            return False
+        print(f"[bridge] synced {items[0]['uid']} ({time.strftime('%H:%M:%S', time.localtime(items[0]['ts']))}) -> {reply}")
+        items.pop(0)
+        save_queue(items)
+    return True
+
+
+def forward(uid):
+    with send_lock:
+        tap = time.time()
+        reply = post(uid) if flush_queue() else None
+        if reply is None:
+            items = load_queue()
+            items.append({"uid": uid, "ts": int(tap)})
+            save_queue(items)
+            print(f"[bridge] saved offline ({len(items)} waiting)")
+            return "INFO|Saved offline|Will sync later"
+        return reply
+
+
+def sync_worker():
+    while True:
+        time.sleep(20)
+        if load_queue():
+            with send_lock:
+                flush_queue()
 
 
 if args.keepalive > 0:
     threading.Thread(target=keepalive, daemon=True).start()
+threading.Thread(target=sync_worker, daemon=True).start()
+if load_queue():
+    print(f"[bridge] {len(load_queue())} saved offline scans waiting to be sent")
 
 print(f"[bridge] {args.port} @ {args.baud}  ->  {SCAN_URL}")
 while True:

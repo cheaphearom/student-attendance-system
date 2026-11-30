@@ -10,6 +10,12 @@
  *   - the hosted server on Vercel:   https://your-app.vercel.app/api/scan
  *   - a local server on your LAN:     http://192.168.1.50:5000/api/scan
  *
+ * Offline mode: if Wi-Fi or the server is down, the scan is saved in flash
+ * (survives power loss, up to OFFLINE_MAX scans) with its real time from NTP,
+ * the LCD shows "Saved offline" and the gate stays closed. Saved scans are
+ * sent automatically, oldest first, as soon as the server is reachable again
+ * (form field ts = Unix time of the tap).
+ *
  * Libraries (Library Manager):
  *   MFRC522            by GithubCommunity
  *   LiquidCrystal I2C  by Frank de Brabander
@@ -25,6 +31,8 @@
 #include <MFRC522.h>
 #include <LiquidCrystal_I2C.h>
 #include <ESP32Servo.h>
+#include <Preferences.h>
+#include <time.h>
 
 // ===================== YOUR SETTINGS =====================
 const char *WIFI_SSID     = "YourWiFi";
@@ -60,10 +68,48 @@ const char *DEVICE_NAME   = "esp32-gate1";       // letters, digits, - and _ onl
 #define GATE_CLOSED_ANGLE  0
 #define GATE_OPEN_MS       2500
 #define MESSAGE_MS         2000
+#define OFFLINE_MAX        200      // scans kept while offline
+#define SYNC_EVERY_MS      20000    // retry sending saved scans
 
 MFRC522 rfid(PIN_RC522_SDA, PIN_RC522_RST);
 LiquidCrystal_I2C *lcd;
 Servo gate;
+
+// ---------------- offline queue (stored in flash with Preferences) ----------------
+struct QItem { char uid[21]; uint32_t ts; };   // ts = Unix seconds, 0 = clock unknown
+Preferences prefs;
+QItem queueItems[OFFLINE_MAX];
+uint16_t queueLen = 0;
+unsigned long lastSync = 0;
+
+void queueSave() {
+  prefs.putBytes("q", queueItems, queueLen * sizeof(QItem));
+  prefs.putUShort("n", queueLen);
+}
+
+void queueLoad() {
+  queueLen = prefs.getUShort("n", 0);
+  if (queueLen > OFFLINE_MAX) queueLen = 0;
+  if (queueLen) prefs.getBytes("q", queueItems, queueLen * sizeof(QItem));
+}
+
+uint32_t nowUnix() {
+  time_t t = time(nullptr);
+  return t > 1700000000 ? (uint32_t)t : 0;      // 0 until NTP has set the clock
+}
+
+void queuePush(const String &uid) {
+  if (queueLen == OFFLINE_MAX) {                 // full: drop the oldest
+    memmove(queueItems, queueItems + 1, (OFFLINE_MAX - 1) * sizeof(QItem));
+    queueLen--;
+  }
+  QItem &it = queueItems[queueLen++];
+  memset(&it, 0, sizeof(it));
+  uid.toCharArray(it.uid, sizeof(it.uid));
+  it.ts = nowUnix();
+  queueSave();
+  Serial.printf("Saved offline (%u waiting)\n", queueLen);
+}
 
 // ---------------------------------------------------------------
 bool i2cPresent(uint8_t addr) {
@@ -82,7 +128,8 @@ void lcdShow(const String &l1, const String &l2) {
 void showIdle() {
   digitalWrite(PIN_LED_GREEN, LOW);
   digitalWrite(PIN_LED_RED, LOW);
-  lcdShow("Put your card", "Attendance");
+  if (queueLen) lcdShow("Put your card", "Unsent: " + String(queueLen));
+  else lcdShow("Put your card", "Attendance");
 }
 
 void beep(unsigned int freq, unsigned long ms) {
@@ -121,11 +168,12 @@ bool connectWiFi(unsigned long timeoutMs) {
   return WiFi.status() == WL_CONNECTED;
 }
 
-// Sends the UID. Returns the reply line, or "" if there is no valid reply.
-String postScan(const String &uid) {
+// Sends one scan. ts = 0 means "now"; otherwise the real time of an offline tap.
+// Returns the reply line, or "" if the server could not be reached.
+String postScan(const String &uid, uint32_t ts, bool quiet) {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("Wi-Fi lost, reconnecting...");
-    lcdShow("Wi-Fi reconnect", "...");
+    if (!quiet) lcdShow("Wi-Fi reconnect", "...");
     WiFi.disconnect();
     if (!connectWiFi(5000)) return "";
   }
@@ -147,7 +195,9 @@ String postScan(const String &uid) {
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
   http.addHeader("X-API-Key", API_KEY);
 
-  int code = http.POST("uid=" + uid + "&device=" + DEVICE_NAME);
+  String form = "uid=" + uid + "&device=" + DEVICE_NAME;
+  if (ts) form += "&ts=" + String(ts);
+  int code = http.POST(form);
   String body = code > 0 ? http.getString() : "";
   http.end();
   Serial.printf("HTTP %d: %s\n", code, body.c_str());
@@ -175,6 +225,31 @@ void handleResult(const String &result, const String &l1, const String &l2) {
     beep(400, 800);
     delay(MESSAGE_MS);
   }
+  showIdle();
+}
+
+// Send saved scans, oldest first. Stops at the first failure. Returns true when empty.
+bool flushQueue(bool quiet) {
+  while (queueLen) {
+    String reply = postScan(String(queueItems[0].uid), queueItems[0].ts, quiet);
+    if (reply.length() == 0) return false;             // still offline
+    Serial.printf("Synced %s -> %s\n", queueItems[0].uid, reply.c_str());
+    memmove(queueItems, queueItems + 1, (queueLen - 1) * sizeof(QItem));
+    queueLen--;
+    queueSave();
+  }
+  return true;
+}
+
+void showSavedOffline() {
+  lcdShow("Saved offline", "Will sync later");
+  for (int i = 0; i < 2; i++) {                        // amber-ish: both LEDs blink
+    digitalWrite(PIN_LED_GREEN, HIGH); digitalWrite(PIN_LED_RED, HIGH);
+    beep(900, 120);
+    digitalWrite(PIN_LED_GREEN, LOW); digitalWrite(PIN_LED_RED, LOW);
+    delay(120);
+  }
+  delay(MESSAGE_MS);                                   // gate stays closed: card not verified
   showIdle();
 }
 
@@ -212,6 +287,11 @@ void setup() {
   gate.attach(PIN_SERVO, 500, 2400);
   gate.write(GATE_CLOSED_ANGLE);
 
+  prefs.begin("attendance", false);
+  queueLoad();
+  Serial.printf("Offline queue: %u saved scans\n", queueLen);
+  configTime(0, 0, "pool.ntp.org", "time.google.com");  // UTC; the server converts to local time
+
   lcdShow("Connecting WiFi", WIFI_SSID);
   Serial.printf("Connecting to %s", WIFI_SSID);
   if (connectWiFi(WIFI_TIMEOUT_MS)) {
@@ -231,6 +311,15 @@ void setup() {
 
 void loop() {
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) {
+    // background: send saved scans when the server is reachable again
+    if (queueLen && millis() - lastSync > SYNC_EVERY_MS) {
+      lastSync = millis();
+      if (WiFi.status() == WL_CONNECTED || connectWiFi(3000)) {
+        uint16_t before = queueLen;
+        flushQueue(true);
+        if (queueLen != before) showIdle();            // update "Unsent: n"
+      }
+    }
     delay(20);
     return;
   }
@@ -242,9 +331,16 @@ void loop() {
   Serial.println(uid);
   lcdShow("Card read", uid);
 
-  String reply = postScan(uid);
+  // Older saved scans go first so the server sees them in the right order.
+  if (queueLen && !flushQueue(false)) {
+    queuePush(uid);
+    showSavedOffline();
+    return;
+  }
+  String reply = postScan(uid, 0, false);
   if (reply.length() == 0) {
-    handleResult("DENY", "Server offline", uid);
+    queuePush(uid);
+    showSavedOffline();
     return;
   }
 

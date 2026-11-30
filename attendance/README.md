@@ -238,6 +238,33 @@ Columns: **Card UID** and **Name** (required), plus Student ID, Major, Year (1�
 matched loosely (`UID`, `Full name`, `ជំនាញ`, etc. work). Click **Download template** for a ready file. A row whose
 card UID already exists updates that student. Rows with errors are skipped and listed after the import.
 
+## Holidays
+
+**Holidays** (sidebar) lists upcoming and past holidays. Add one day or a range (e.g. Khmer New Year, 3 days). Holiday
+dates never count as absent: they are left out of class days in the student record, the monthly report, the daily
+summary and the trend chart; the CSV shows `Holiday`; Today/History show a holiday banner.
+
+## Monthly Excel report
+
+**Export → Monthly report** downloads `attendance_YYYY-MM.xlsx` with two sheets:
+- **Summary** — one row per student: class days, on time, late, absent, attendance % (green ≥ 90 %, amber ≥ 80 %,
+  red below) and average arrival time; filters and frozen headers.
+- **Daily grid** — students × days of the month with **P** on time, **L** late, **A** absent, **H** holiday.
+
+A *class day* is a day on which at least one student scanned, minus holidays; days before a student was registered
+are not counted.
+
+## When the internet is down (offline mode)
+
+- **ESP32:** if Wi-Fi or the server is unreachable, the reader saves the scan in its flash memory (up to 200, kept
+  through power cuts) with the real time from the internet clock (NTP), shows **Saved offline / Will sync later**,
+  blinks both LEDs and keeps the gate closed (the card can't be checked). The idle screen shows **Unsent: n**. Every
+  20 seconds it retries and sends saved scans oldest first; the server records them at the original tap time and the
+  Telegram message says "Saved offline by the reader, sent later".
+- **UNO + bridge.py:** same idea on the PC: offline scans go to `bridge_queue.jsonl` and the UNO shows
+  **Saved offline**; they are sent automatically when the server answers again.
+- The server accepts a saved tap time up to 7 days old.
+
 ## Daily Telegram summary
 
 Once a day, after the time set in **Settings → Telegram → Daily summary** (default 09:00), the lecturer group gets one

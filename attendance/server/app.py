@@ -479,6 +479,12 @@ KM.update({
     "One Excel file: a summary sheet with each student's class days, on time, late, absent, attendance rate and average arrival, and a daily grid sheet.":
         "ឯកសារ Excel មួយ៖ សន្លឹកសង្ខេបដែលមានថ្ងៃសិក្សា ទាន់ម៉ោង យឺត អវត្តមាន អត្រាវត្តមាន និងម៉ោងមកដល់ជាមធ្យម របស់និស្សិតម្នាក់ៗ និងសន្លឹកតារាងប្រចាំថ្ងៃ។",
 })
+KM.update({
+    "Gate display": "អេក្រង់ច្រកចូល", "Tap your card": "សូមស្កេនកាតរបស់អ្នក", "Welcome": "សូមស្វាគមន៍",
+    "Goodbye": "លាហើយ", "Left at {t}": "ចេញម៉ោង {t}", "Already scanned": "បានស្កេនរួចហើយ",
+    "Please see the office": "សូមទាក់ទងការិយាល័យ", "Full screen": "ពេញអេក្រង់", "Recent": "ថ្មីៗ",
+    "Hello": "សួស្តី", "Open the gate display on a TV at the entrance.": "បើកអេក្រង់នេះនៅលើទូរទស្សន៍នៅច្រកចូល។",
+})
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
 
@@ -759,7 +765,7 @@ except Exception as e:  # e.g. database unreachable; retried on first request
 # Anyone can VIEW today's attendance and history. Everything that changes data,
 # shows card UIDs / settings, or exports files needs an admin login.
 PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static", "set_lang", "api_daily_summary",
-                    "today", "history", "api_scans"}
+                    "today", "history", "api_scans", "api_summary", "display"}
 
 
 app.jinja_env.globals["_"] = _
@@ -1046,13 +1052,36 @@ def api_scans():
     day = get_cfg().now().date().isoformat()
     with db() as conn:
         rows = conn.execute(
-            "SELECT sc.uid, sc.ts, sc.result, sc.source, st.name FROM scans sc "
-            "LEFT JOIN students st ON st.uid = sc.uid WHERE sc.ts LIKE ? "
-            "ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day + "%",)).fetchall()
+            "SELECT sc.id, sc.uid, sc.ts, sc.result, sc.source, st.name, a.status, a.check_in FROM scans sc "
+            "LEFT JOIN students st ON st.uid = sc.uid "
+            "LEFT JOIN attendance a ON a.student_id = st.id AND a.day = ? "
+            "WHERE sc.ts LIKE ? ORDER BY sc.ts DESC, sc.id DESC LIMIT 30", (day, day + "%")).fetchall()
     admin = g.admin is not None
-    return jsonify([{"uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
-                     "source": r["source"], "name": r["name"], "registered": r["name"] is not None}
+    return jsonify([{"id": r["id"], "uid": r["uid"] if admin else None, "time": r["ts"][11:19], "result": r["result"],
+                     "source": r["source"], "name": r["name"], "registered": r["name"] is not None,
+                     "status": r["status"], "check_in": (r["check_in"] or "")[:5]}
                     for r in rows])
+
+
+@app.route("/api/summary")
+def api_summary():
+    """Today's counts for the live KPI cards and the gate display."""
+    day = get_cfg().now().date().isoformat()
+    _rows, c = day_report(day)
+    with db() as conn:
+        hol = conn.execute("SELECT name FROM holidays WHERE day = ?", (day,)).fetchone()
+    t = c["total"] or 1
+    return jsonify({"total": c["total"], "arrived": c["present"] + c["late"], "present": c["present"],
+                    "late": c["late"], "absent": c["absent"],
+                    "present_pct": round(100 * c["present"] / t), "late_pct": round(100 * c["late"] / t),
+                    "absent_pct": round(100 * c["absent"] / t), "holiday": hol["name"] if hol else None})
+
+
+@app.route("/display")
+def display():
+    """Full-screen gate display for a TV at the entrance (no login, like the public Today page)."""
+    get_cfg()
+    return render_template("display.html")
 
 
 @app.route("/simulate", methods=["POST"])

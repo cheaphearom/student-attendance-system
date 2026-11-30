@@ -25,21 +25,50 @@
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LABEL = {IN:T['In'], OUT:T['Out'], INFO:T['Again'], DENY:T['Denied']};
+const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seen = null;  // scan ids already shown; new ones slide in
+
+/* Roll a number from its current value to a new one. */
+function rollTo(el, to){
+  const from = +el.textContent || 0;
+  if (from === to) return;
+  if (REDUCED) { el.textContent = to; return; }
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+  const t0 = performance.now(), dur = 600;
+  (function step(now){
+    const p = Math.min((now - t0) / dur, 1), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(from + (to - from) * e);
+    if (p < 1) requestAnimationFrame(step);
+  })(t0);
+}
+async function refreshCounts(){
+  try{
+    const r = await fetch('{{ url_for('api_summary') }}', {cache:'no-store'});
+    if(!r.ok) return;
+    const c = await r.json();
+    document.querySelectorAll('.kpis .cnt').forEach(el => { if (el.dataset.k in c) rollTo(el, c[el.dataset.k]); });
+  }catch(e){}
+}
 async function refresh(){
   const live = document.getElementById('live');
   try{
     const r = await fetch('{{ url_for('api_scans') }}', {cache:'no-store'});
     if(!r.ok) throw 0;
     const data = await r.json();
+    const first = seen === null, now = new Set(data.map(s => s.id));
+    const fresh = first ? new Set() : new Set(data.filter(s => !seen.has(s.id)).map(s => s.id));
+    seen = now;
+    if (fresh.size) refreshCounts();
     document.getElementById('feed').innerHTML = data.length ? data.map(s => {
       let who;
       if (s.name) who = esc(s.name);
       else if (s.uid) who = `${T['Unknown card']}<small><span class="uid">${esc(s.uid)}</span> · <a href="{{ url_for('students') }}?uid=${encodeURIComponent(s.uid)}">${T['Register']}</a></small>`;
       else who = `<span class="mute">${T['Unknown card']}</span>`;
-      return `<li><span class="time">${esc(s.time.slice(0,5))}</span><span class="nm">${who}</span><span class="pill p-${esc(s.result)}">${LABEL[s.result] || esc(s.result)}</span></li>`;
+      return `<li class="${fresh.has(s.id) ? 'fresh' : ''}"><span class="time">${esc(s.time.slice(0,5))}</span><span class="nm">${who}</span><span class="pill p-${esc(s.result)}">${LABEL[s.result] || esc(s.result)}</span></li>`;
     }).join('') : `<li style="display:block" class="mute">${T['No cards scanned yet today.']}</li>`;
     live.className = 'live'; live.lastElementChild.textContent = T['Live'];
   }catch(e){ live.className = 'live off'; live.lastElementChild.textContent = T['Offline']; }
 }
 refresh(); setInterval(refresh, 8000);
+setInterval(refreshCounts, 30000);  // also catch changes that happen without a new scan row
 </script>{% endblock %}

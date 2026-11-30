@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="{{ 'km' if g.get('lang') == 'km' else 'en' }}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ _('Gate display') }} – {{ school }}</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v={{ asset_v }}">
+</head>
+<body class="gate">
+<header class="g-top">
+<div class="g-brand"><img src="{{ url_for('static', filename='logo.png') }}" alt="" width="52" height="52"><div><b>{{ school }}</b><span>{{ _('Attendance') }}</span></div></div>
+<div class="g-clock"><b id="g-time" class="num">--:--</b><span id="g-date"></span></div>
+<div class="g-tools">
+<div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
+<button type="button" class="g-fs" onclick="toggleFs()" title="{{ _('Full screen') }}" aria-label="{{ _('Full screen') }}"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+</header>
+
+<main class="g-main">
+<section class="g-stage" id="stage" aria-live="polite">
+<div class="g-idle" id="idle">
+<div class="g-tap"><svg aria-hidden="true" viewBox="0 0 64 64"><rect x="10" y="18" width="34" height="24" rx="4"/><path d="M48 22c3 3 3 13 0 16M53 17c6 6 6 24 0 30M58 12c9 9 9 31 0 40"/></svg></div>
+<h1>{{ _('Tap your card') }}</h1>
+<p id="holiday" hidden></p>
+</div>
+<div class="g-card" id="card" hidden>
+<div class="g-av" id="c-av"></div>
+<p class="g-hello" id="c-hello"></p>
+<h1 class="g-name" id="c-name"></h1>
+<p class="g-status"><span id="c-status"></span></p>
+<i class="g-bar" id="c-bar"></i>
+</div>
+</section>
+
+<aside class="g-side">
+<div class="g-stats">
+<div class="g-stat s-blue"><span>{{ _('Arrived') }}</span><b class="num"><em id="s-arrived">0</em><small> / <em id="s-total">0</em></small></b></div>
+<div class="g-stat s-green"><span>{{ _('On time') }}</span><b class="num" id="s-present">0</b></div>
+<div class="g-stat s-amber"><span>{{ _('Late') }}</span><b class="num" id="s-late">0</b></div>
+<div class="g-stat s-red"><span>{{ _('Absent') }}</span><b class="num" id="s-absent">0</b></div>
+</div>
+<div class="g-recent">
+<h2>{{ _('Recent') }}</h2>
+<ul id="recent"></ul>
+</div>
+</aside>
+</main>
+
+<script>
+const L = {{ {'Welcome': _('Welcome'), 'Goodbye': _('Goodbye'), 'Hello': _('Hello'), 'On time': _('On time'), 'Late': _('Late'),
+  'Left at {t}': _('Left at {t}'), 'Already scanned': _('Already scanned'), 'Unknown card': _('Unknown card'),
+  'Please see the office': _('Please see the office'), 'Holiday: {name}': _('Holiday: {name}'),
+  'In': _('In'), 'Out': _('Out'), 'Again': _('Again'), 'Denied': _('Denied')}|tojson }};
+const TZ = {{ cfg.timezone|tojson }}, LOCALE = {{ ('km-KH' if g.get('lang') == 'km' else 'en-GB')|tojson }};
+const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SHOW_MS = 6000;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+
+/* clock */
+function fmt(opts){ for (const l of [LOCALE, 'en-GB']) { try { return new Intl.DateTimeFormat(l, Object.assign({timeZone: TZ}, opts)).format(new Date()); } catch(e){} } return ''; }
+function tick(){ $('g-time').textContent = fmt({hour:'2-digit', minute:'2-digit', hour12:false}); $('g-date').textContent = fmt({weekday:'long', day:'numeric', month:'long', year:'numeric'}); }
+tick(); setInterval(tick, 5000);
+
+function toggleFs(){ if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
+
+/* numbers roll to their new value */
+function rollTo(el, to){
+  const from = +el.textContent || 0; if (from === to) return;
+  if (REDUCED) { el.textContent = to; return; }
+  const t0 = performance.now();
+  (function step(now){ const p = Math.min((now - t0) / 700, 1), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(from + (to - from) * e); if (p < 1) requestAnimationFrame(step); })(t0);
+}
+async function loadSummary(){
+  try {
+    const c = await (await fetch('{{ url_for('api_summary') }}', {cache:'no-store'})).json();
+    for (const k of ['arrived','total','present','late','absent']) rollTo($('s-' + k), c[k]);
+    const h = $('holiday'); h.hidden = !c.holiday; if (c.holiday) h.textContent = L['Holiday: {name}'].replace('{name}', c.holiday);
+  } catch(e){}
+}
+
+/* one scan -> what the big card says */
+function describe(s){
+  const name = s.name || L['Unknown card'];
+  if (s.result === 'DENY') return {cls:'c-red', hello:'', name:L['Unknown card'], status:L['Please see the office'], initial:'!'};
+  if (s.result === 'OUT') return {cls:'c-blue', hello:L['Goodbye'], name, status:L['Left at {t}'].replace('{t}', s.time.slice(0,5)), initial:name[0]};
+  if (s.result === 'INFO') return {cls:'c-slate', hello:L['Hello'], name, status:L['Already scanned'], initial:name[0]};
+  const late = s.status === 'Late';
+  return {cls: late ? 'c-amber' : 'c-green', hello:L['Welcome'], name, status:(late ? L['Late'] : L['On time']) + ' · ' + s.time.slice(0,5), initial:name[0]};
+}
+
+let queue = [], showing = false, hideTimer = null;
+function showNext(){
+  if (!queue.length) { showing = false; $('card').hidden = true; $('idle').hidden = false; return; }
+  showing = true;
+  const d = describe(queue.shift()), card = $('card');
+  card.className = 'g-card ' + d.cls;
+  $('c-av').textContent = d.initial; $('c-hello').textContent = d.hello; $('c-name').textContent = d.name; $('c-status').textContent = d.status;
+  $('idle').hidden = true; card.hidden = false;
+  if (!REDUCED) { card.classList.remove('in'); void card.offsetWidth; card.classList.add('in'); }
+  const bar = $('c-bar'), ms = queue.length ? 3500 : SHOW_MS;   // faster when a queue is waiting
+  bar.style.transition = 'none'; bar.style.transform = 'scaleX(1)'; void bar.offsetWidth;
+  bar.style.transition = `transform ${ms}ms linear`; bar.style.transform = 'scaleX(0)';
+  clearTimeout(hideTimer); hideTimer = setTimeout(showNext, ms);
+}
+
+const LABEL = {IN:L['In'], OUT:L['Out'], INFO:L['Again'], DENY:L['Denied']};
+let seen = null;
+async function poll(){
+  try {
+    const data = await (await fetch('{{ url_for('api_scans') }}', {cache:'no-store'})).json();
+    const ids = new Set(data.map(s => s.id));
+    if (seen !== null) {
+      const fresh = data.filter(s => !seen.has(s.id)).reverse();   // oldest first
+      if (fresh.length) { queue.push(...fresh); if (!showing) showNext(); loadSummary(); }
+    }
+    seen = ids;
+    $('recent').innerHTML = data.filter(s => s.result !== 'INFO').slice(0, 8).map(s => {
+      const st = s.result === 'IN' ? (s.status === 'Late' ? 'Late' : 'Present') : s.result;
+      return `<li><span class="num">${esc(s.time.slice(0,5))}</span><b>${esc(s.name || L['Unknown card'])}</b><i class="pill p-${esc(st)}">${s.result === 'IN' ? (st === 'Late' ? L['Late'] : L['On time']) : (LABEL[s.result] || '')}</i></li>`;
+    }).join('');
+  } catch(e){}
+}
+loadSummary(); poll();
+setInterval(poll, 3000);
+setInterval(loadSummary, 30000);
+</script>
+</body></html>

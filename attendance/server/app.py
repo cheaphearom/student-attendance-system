@@ -114,6 +114,10 @@ CREATE TABLE IF NOT EXISTS scans (
 CREATE INDEX IF NOT EXISTS idx_scans_uid_ts ON scans(uid, ts);
 CREATE INDEX IF NOT EXISTS idx_scans_ts ON scans(ts);
 CREATE INDEX IF NOT EXISTS idx_attendance_day ON attendance(day);
+CREATE TABLE IF NOT EXISTS holidays (
+    day  TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS login_failures (
     key          TEXT PRIMARY KEY,
     count        INTEGER NOT NULL,
@@ -458,6 +462,23 @@ KM.update({
     "Time must be HH:MM, e.g. 09:00.": "ម៉ោងត្រូវជាទម្រង់ HH:MM ឧ. 09:00។",
     "Last 7 class days": "៧ ថ្ងៃសិក្សាចុងក្រោយ",
 })
+KM.update({
+    "Holidays": "ថ្ងៃឈប់សម្រាក", "Holiday": "ថ្ងៃឈប់សម្រាក", "Add holiday": "បន្ថែមថ្ងៃឈប់សម្រាក",
+    "Holiday name": "ឈ្មោះថ្ងៃឈប់សម្រាក", "First day": "ថ្ងៃដំបូង", "Last day": "ថ្ងៃចុងក្រោយ",
+    "Leave empty for a single day": "ទុកទទេ បើតែមួយថ្ងៃ",
+    "Holidays never count as absent, even if some students scan a card.":
+        "ថ្ងៃឈប់សម្រាកមិនរាប់ជាអវត្តមានទេ ទោះបីមាននិស្សិតខ្លះស្កេនកាតក៏ដោយ។",
+    "No holidays added yet.": "មិនទាន់មានថ្ងៃឈប់សម្រាកនៅឡើយ។", "Upcoming": "ខាងមុខ", "Past": "កន្លងមក",
+    "Added {n} holiday day(s).": "បានបន្ថែមថ្ងៃឈប់សម្រាក {n} ថ្ងៃ។", "Holiday removed.": "បានលុបថ្ងៃឈប់សម្រាក។",
+    "Enter a name and a valid date range (max 60 days).": "សូមបញ្ចូលឈ្មោះ និងចន្លោះកាលបរិច្ឆេទត្រឹមត្រូវ (អតិបរមា ៦០ ថ្ងៃ)។",
+    "Remove holiday {d}?": "លុបថ្ងៃឈប់សម្រាក {d}?", "Holiday: {name}": "ថ្ងៃឈប់សម្រាក៖ {name}",
+    "No attendance is counted today.": "ថ្ងៃនេះមិនរាប់វត្តមានទេ។",
+    "No attendance is counted on this day.": "ថ្ងៃនេះមិនរាប់វត្តមានទេ។",
+    "Monthly report": "របាយការណ៍ប្រចាំខែ", "Month": "ខែ", "Download Excel report": "ទាញយករបាយការណ៍ Excel",
+    "Daily records (CSV)": "កំណត់ត្រាប្រចាំថ្ងៃ (CSV)",
+    "One Excel file: a summary sheet with each student's class days, on time, late, absent, attendance rate and average arrival, and a daily grid sheet.":
+        "ឯកសារ Excel មួយ៖ សន្លឹកសង្ខេបដែលមានថ្ងៃសិក្សា ទាន់ម៉ោង យឺត អវត្តមាន អត្រាវត្តមាន និងម៉ោងមកដល់ជាមធ្យម របស់និស្សិតម្នាក់ៗ និងសន្លឹកតារាងប្រចាំថ្ងៃ។",
+})
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
 
@@ -593,8 +614,11 @@ def msg_unknown(cfg, uid, day, t):
 scan_lock = threading.Lock()  # serial thread + HTTP threads in one process
 
 
-def process_scan(raw_uid, source="unknown"):
-    """Returns the reply line 'RESULT|line1|line2' (without newline)."""
+def process_scan(raw_uid, source="unknown", at=None):
+    """Returns the reply line 'RESULT|line1|line2' (without newline).
+
+    `at` (aware datetime) is the real tap time for scans a reader saved while
+    offline and sends later; None means "now"."""
     uid = normalize_uid(raw_uid)
     if not uid:
         return fmt_reply("DENY", "Invalid card", "")
@@ -606,7 +630,7 @@ def process_scan(raw_uid, source="unknown"):
             # Serverless: several instances may handle scans at once.
             conn.lock("scan:" + uid)
             cfg = load_settings(conn)
-            ts = cfg.now()
+            ts = at.astimezone(cfg.tz) if at else cfg.now()
             day, hm, hms = ts.strftime("%Y-%m-%d"), ts.strftime("%H:%M"), ts.strftime("%H:%M:%S")
 
             st = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
@@ -658,8 +682,11 @@ def process_scan(raw_uid, source="unknown"):
                          (uid, ts.isoformat(timespec="seconds"), result, source))
 
     if notify:
-        telegram_notify(cfg, *notify)
-    print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}")
+        text, chat = notify
+        if at:
+            text += "\n📶 <i>Saved offline by the reader, sent later</i>"
+        telegram_notify(cfg, text, chat)
+    print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
 
@@ -1085,6 +1112,17 @@ th:first-child{border-left:0}
 .sub-sec h3{font-size:15px;margin:0 0 10px}
 label.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink-2)}
 @media (max-width:560px){.spark{width:64px}}
+
+/* holidays */
+.holiday-banner{display:flex;gap:14px;align-items:center;padding:14px 18px;margin:0 0 20px;border-radius:14px;background:#EEF2FF;color:#3730A3;border:1px solid #C7D2FE}
+.holiday-banner svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;flex:none}
+.holiday-banner b{display:block}
+.holiday-banner span{font-size:14px;opacity:.85}
+:root[data-theme=dark] .holiday-banner{background:rgba(99,102,241,.14);color:#C7D2FE;border-color:rgba(99,102,241,.35)}
+.cal-d.st-Holiday{background:#E0E7FF;color:#4338CA}
+:root[data-theme=dark] .cal-d.st-Holiday{background:rgba(99,102,241,.2);color:#C7D2FE}
+.lg-hol{background:#818CF8}
+.p-Holiday{background:#E0E7FF;color:#4338CA}
 </style></head><body>
 {% if active %}
 <div class="shell" id="shell">
@@ -1097,6 +1135,7 @@ label.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--
 {% if g.get('admin') %}
 <div class="nav-label">{{ _('Manage') }}</div>
 <a href="{{ url_for('students') }}" class="{{ 'on' if active=='students' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg> {{ _('Students') }}</a>
+<a href="{{ url_for('holidays') }}" class="{{ 'on' if active=='holidays' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M12 12.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg> {{ _('Holidays') }}</a>
 <a href="{{ url_for('export') }}" class="{{ 'on' if active=='export' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg> {{ _('Export') }}</a>
 <div class="nav-label">{{ _('System') }}</div>
 <a href="{{ url_for('settings') }}" class="{{ 'on' if active=='settings' }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg> {{ _('Settings') }}</a>
@@ -1107,7 +1146,7 @@ label.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--
 <div class="main-col">
 <header class="topbar">
 <button type="button" class="icon-btn menu-btn" aria-label="{{ _('Open menu') }}" onclick="toggleNav(true)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-<div class="crumbs"><span>{{ school }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><b>{{ _({'today':'Today','history':'History','students':'Students','export':'Export','settings':'Settings'}[active]) }}</b></div>
+<div class="crumbs"><span>{{ school }}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><b>{{ _({'today':'Today','history':'History','students':'Students','holidays':'Holidays','export':'Export','settings':'Settings'}[active]) }}</b></div>
 <div class="clock" title="{{ _('University time') }} ({{ cfg.timezone }})"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="clock"></span></div>
 <div class="seg" role="group" aria-label="{{ _('Language') }}"><a href="{{ url_for('set_lang', code='km') }}" class="{{ 'on' if g.get('lang') == 'km' }}" lang="km">ខ្មែរ</a><a href="{{ url_for('set_lang', code='en') }}" class="{{ 'on' if g.get('lang') != 'km' }}" lang="en">EN</a></div>
 <button type="button" class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="{{ _('Dark mode') }}" title="{{ _('Dark mode') }} / {{ _('Light mode') }}"><svg class="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
@@ -1194,6 +1233,8 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 {% if g.admin %}<a class="btn ghost" href="{{ url_for('export_csv', start=day, end=day) }}">{{ _('Download CSV') }}</a>{% endif %}
 </form>{% endif %}
 </div>
+{% if holiday %}<div class="holiday-banner"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3L4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
+<div><b>{{ _('Holiday: {name}', name=holiday) }}</b><span>{{ _('No attendance is counted today.') if not past else _('No attendance is counted on this day.') }}</span></div></div>{% endif %}
 {% if counts.total %}
 {% macro delta(now, before, up_is_good=True) -%}
 {%- set d = now - before -%}
@@ -1419,7 +1460,7 @@ function filterRows(){
 <div class="layout">
 <div class="panel">
 <div class="panel-h"><h2>{{ month_label }}</h2>
-<div class="legend-s cal-legend"><span><i class="lg-green"></i>{{ _('On time') }}</span><span><i class="lg-late"></i>{{ _('Late') }}</span><span><i class="lg-bad"></i>{{ _('Absent') }}</span><span><i class="lg-none"></i>{{ _('No class') }}</span></div></div>
+<div class="legend-s cal-legend"><span><i class="lg-green"></i>{{ _('On time') }}</span><span><i class="lg-late"></i>{{ _('Late') }}</span><span><i class="lg-bad"></i>{{ _('Absent') }}</span><span><i class="lg-hol"></i>{{ _('Holiday') }}</span><span><i class="lg-none"></i>{{ _('No class') }}</span></div></div>
 <div class="cal">
 {% for wd in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<div class="cal-wd">{{ _(wd) }}</div>{% endfor %}
 {% for week in weeks %}{% for d in week %}
@@ -1462,6 +1503,26 @@ function openStudent(s){
 }
 </script>{% endblock %}""",
 
+"holidays.html": """{% extends 'base.html' %}{% block title %}{{ _('Holidays') }}{% endblock %}{% block body %}
+<div class="page-h"><div><h1>{{ _('Holidays') }}</h1><p>{{ _('Holidays never count as absent, even if some students scan a card.') }}</p></div></div>
+<div class="layout">
+<div class="panel">
+<div class="panel-h"><h2>{{ _('Upcoming') }}</h2><span class="badge num">{{ upcoming|length }}</span></div>
+{% if upcoming %}<ul class="daylist">{% for h in upcoming %}<li><div><b>{{ h.name }}</b><small>{{ h.label }}</small></div>
+<form method="post" action="{{ url_for('delete_holiday', day=h.day) }}" data-confirm-title="{{ _('Remove holiday {d}?', d=h.day) }}" data-confirm="{{ h.name }}" data-confirm-button="{{ _('Remove') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ h.day }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form></li>{% endfor %}</ul>
+{% else %}<p class="empty-state">{{ _('No holidays added yet.') }}</p>{% endif %}
+{% if past %}<div class="panel-h" style="border-top:1px solid var(--line-2)"><h2>{{ _('Past') }}</h2></div>
+<ul class="daylist">{% for h in past %}<li><div><b>{{ h.name }}</b><small>{{ h.label }}</small></div>
+<form method="post" action="{{ url_for('delete_holiday', day=h.day) }}" data-confirm-title="{{ _('Remove holiday {d}?', d=h.day) }}" data-confirm="{{ h.name }}" data-confirm-button="{{ _('Remove') }}"><button class="icon-act del" title="{{ _('Delete') }}" aria-label="{{ _('Delete') }} {{ h.day }}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form></li>{% endfor %}</ul>{% endif %}
+</div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Add holiday') }}</h2></div><div class="panel-b">
+<form method="post" action="{{ url_for('add_holiday') }}">
+<div class="field"><label for="hn">{{ _('Holiday name') }}</label><input id="hn" name="name" required maxlength="80" placeholder="Khmer New Year"></div>
+<div class="field"><label for="hf">{{ _('First day') }}</label><input id="hf" type="date" name="first" required></div>
+<div class="field"><label for="hl">{{ _('Last day') }}</label><input id="hl" type="date" name="last"><div class="hint">{{ _('Leave empty for a single day') }}</div></div>
+<button style="width:100%">{{ _('Add holiday') }}</button></form></div></div>
+</div>{% endblock %}""",
+
 "history.html": """{% extends 'base.html' %}{% block title %}{{ _('History') }}{% endblock %}{% block body %}
 {% include 'hero.html' %}
 <div style="margin-bottom:22px">{% include 'trend.html' %}</div>
@@ -1469,7 +1530,13 @@ function openStudent(s){
 
 "export.html": """{% extends 'base.html' %}{% block title %}{{ _('Export') }}{% endblock %}{% block body %}
 <div class="page-h"><div><h1>{{ _('Export to Excel') }}</h1></div></div>
-<div class="panel"><div class="panel-b">
+<div class="panel" style="margin-bottom:22px"><div class="panel-h"><h2>{{ _('Monthly report') }}</h2></div><div class="panel-b">
+<form class="row" method="get" action="{{ url_for('export_monthly') }}">
+<div><label for="month">{{ _('Month') }}</label><input id="month" type="month" name="month" value="{{ month }}" required></div>
+<button><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13l3 3 3-3M12 16V10"/></svg>{{ _('Download Excel report') }}</button></form>
+<p class="mute" style="margin:16px 0 0">{{ _("One Excel file: a summary sheet with each student's class days, on time, late, absent, attendance rate and average arrival, and a daily grid sheet.") }}</p>
+</div></div>
+<div class="panel"><div class="panel-h"><h2>{{ _('Daily records (CSV)') }}</h2></div><div class="panel-b">
 <form class="row" method="get" action="{{ url_for('export_csv') }}">
 <div><label for="start">{{ _('From') }}</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
 <div><label for="end">{{ _('To') }}</label><input id="end" type="date" name="end" value="{{ end }}" required></div>
@@ -1654,6 +1721,10 @@ def report_ctx(day):
             "SELECT day, SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) AS present, "
             "SUM(CASE WHEN status = 'Late' THEN 1 ELSE 0 END) AS late "
             "FROM attendance WHERE day BETWEEN ? AND ? GROUP BY day", (first, day)).fetchall()}
+    with db() as conn:
+        hol = holidays_between(conn, first, day)
+    for h in hol:
+        per_day.pop(h, None)  # holidays don't count in the chart or the "vs yesterday" numbers
     total = counts["total"]
     pr = per_day.get(prev)
     p_present, p_late = (int(pr["present"] or 0), int(pr["late"] or 0)) if pr else (0, 0)
@@ -1667,12 +1738,25 @@ def report_ctx(day):
                       "present": int(r["present"] or 0) if r else 0, "late": int(r["late"] or 0) if r else 0})
     is_today = day == get_cfg().now().date().isoformat()
     return {"day": day, "rows": rows, "counts": counts, "groups": [groups[k] for k in sorted(groups)],
-            "day_label": long_date(d), "prev": prev_counts, "trend": trend,
+            "day_label": long_date(d), "prev": prev_counts, "trend": trend, "holiday": hol.get(day),
             "trend_max": max([total] + [t["present"] + t["late"] for t in trend] + [1]),
             "spark": spark_series(trend, total),
             "vs": _("vs yesterday") if is_today else _("vs previous day"),
             "same": _("same as yesterday") if is_today else _("same as previous day"),
             "past": day < get_cfg().now().date().isoformat()}
+
+
+def holidays_between(conn, start, end):
+    """{day: name} for holidays between two ISO dates (inclusive)."""
+    return {r["day"]: r["name"] for r in conn.execute(
+        "SELECT day, name FROM holidays WHERE day BETWEEN ? AND ?", (start, end)).fetchall()}
+
+
+def class_days_between(conn, start, end):
+    """Days anyone scanned, minus holidays (ISO strings)."""
+    days = {r["day"] for r in conn.execute(
+        "SELECT DISTINCT day FROM attendance WHERE day BETWEEN ? AND ?", (start, end)).fetchall()}
+    return days - set(holidays_between(conn, start, end))
 
 
 def spark_series(trend, total):
@@ -2080,15 +2164,16 @@ def student_detail(sid):
         st = conn.execute("SELECT * FROM students WHERE id = ?", (sid,)).fetchone()
         if st is None:
             return redirect(url_for("students"))
-        class_days = {r["day"] for r in conn.execute(
-            "SELECT DISTINCT day FROM attendance WHERE day BETWEEN ? AND ?",
-            (first.isoformat(), last.isoformat())).fetchall()} if first <= last else set()
+        class_days = class_days_between(conn, first.isoformat(), last.isoformat()) if first <= last else set()
+        hols = holidays_between(conn, first.isoformat(), nxt.isoformat())
         recs = {r["day"]: r for r in conn.execute(
             "SELECT day, check_in, check_out, status FROM attendance WHERE student_id = ? AND day BETWEEN ? AND ?",
             (sid, first.isoformat(), nxt.isoformat())).fetchall()}
     since = (st["created_at"] or "")[:10]
 
     def status_of(ds):
+        if ds in hols:
+            return "Holiday"
         if ds in recs:
             return recs[ds]["status"]
         if ds > today_.isoformat():
@@ -2098,7 +2183,7 @@ def student_detail(sid):
         return "Absent" if ds in class_days else "none"
 
     days = []
-    for ds in sorted(class_days | set(recs)):
+    for ds in sorted((class_days | set(recs)) - set(hols)):
         stt = status_of(ds)
         if stt in ("Present", "Late", "Absent"):
             r = recs.get(ds)
@@ -2154,7 +2239,7 @@ def history():
 @app.route("/export")
 def export():
     today_ = get_cfg().now().date()
-    return render_template("export.html", active="export",
+    return render_template("export.html", active="export", month=today_.strftime("%Y-%m"),
                            start=today_.replace(day=1).isoformat(), end=today_.isoformat())
 
 
@@ -2172,6 +2257,7 @@ def export_csv():
         att = {(r["student_id"], r["day"]): r for r in conn.execute(
             "SELECT * FROM attendance WHERE day BETWEEN ? AND ?",
             (start.isoformat(), end.isoformat())).fetchall()}
+        hols = holidays_between(conn, start.isoformat(), end.isoformat())
 
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -2183,12 +2269,190 @@ def export_csv():
             a = att.get((s["id"], ds))
             w.writerow([ds, s["student_code"] or "", s["name"], s["major"] or "", s["year"] or "", s["uid"],
                         a["check_in"] if a else "", (a["check_out"] or "") if a else "",
-                        a["status"] if a else "Absent"])
+                        ("Holiday" if ds in hols else a["status"] if a else "Absent")])
         d += timedelta(days=1)
 
     data = buf.getvalue().encode("utf-8-sig")  # BOM so Excel detects UTF-8 (Khmer)
     return Response(data, mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="attendance_{start}_{end}.csv"'})
+
+
+
+# ----- holidays -----
+@app.route("/holidays")
+def holidays():
+    today_ = get_cfg().now().date().isoformat()
+    with db() as conn:
+        rows = conn.execute("SELECT day, name FROM holidays ORDER BY day").fetchall()
+    items = [{"day": r["day"], "name": r["name"], "label": long_date(date.fromisoformat(r["day"]))} for r in rows]
+    return render_template("holidays.html", active="holidays",
+                           upcoming=[i for i in items if i["day"] >= today_],
+                           past=list(reversed([i for i in items if i["day"] < today_]))[:60])
+
+
+@app.route("/holidays/add", methods=["POST"])
+def add_holiday():
+    name = (request.form.get("name") or "").strip()[:80]
+    try:
+        first = date.fromisoformat(request.form.get("first") or "")
+        last = date.fromisoformat(request.form.get("last") or "") if request.form.get("last") else first
+    except ValueError:
+        first = last = None
+    if not name or not first or last < first or (last - first).days > 60:
+        flash(_("Enter a name and a valid date range (max 60 days)."), "error")
+        return redirect(url_for("holidays"))
+    n = 0
+    with db() as conn:
+        d = first
+        while d <= last:
+            conn.execute("INSERT INTO holidays (day, name) VALUES (?, ?) "
+                         "ON CONFLICT(day) DO UPDATE SET name = excluded.name", (d.isoformat(), name))
+            n += 1
+            d += timedelta(days=1)
+    flash(_("Added {n} holiday day(s).", n=n), "ok")
+    return redirect(url_for("holidays"))
+
+
+@app.route("/holidays/<day>/delete", methods=["POST"])
+def delete_holiday(day):
+    with db() as conn:
+        conn.execute("DELETE FROM holidays WHERE day = ?", (day,))
+    flash(_("Holiday removed."), "ok")
+    return redirect(url_for("holidays"))
+
+
+# =====================================================================
+# 6. Monthly Excel report
+# =====================================================================
+@app.route("/export/monthly.xlsx")
+def export_monthly():
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    cfg = get_cfg()
+    today_ = cfg.now().date()
+    try:
+        y, m = (int(x) for x in (request.args.get("month") or "").split("-"))
+        first = date(y, m, 1)
+    except ValueError:
+        first = today_.replace(day=1)
+    nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    last = nxt - timedelta(days=1)
+    upto = min(last, today_)
+    f_s, l_s = first.isoformat(), last.isoformat()
+    with db() as conn:
+        studs = conn.execute("SELECT * FROM students ORDER BY major, year, name").fetchall()
+        att = {(r["student_id"], r["day"]): r for r in conn.execute(
+            "SELECT * FROM attendance WHERE day BETWEEN ? AND ?", (f_s, l_s)).fetchall()}
+        cdays = sorted(class_days_between(conn, f_s, upto.isoformat())) if first <= upto else []
+        hols = holidays_between(conn, f_s, l_s)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Summary"
+    head_font = Font(bold=True, color="FFFFFF")
+    head_fill = PatternFill("solid", fgColor="1D4ED8")
+    thin = Side(style="thin", color="E2E8F0")
+    border = Border(bottom=thin)
+    fills = {"P": PatternFill("solid", fgColor="DCFCE7"), "L": PatternFill("solid", fgColor="FEF3C7"),
+             "A": PatternFill("solid", fgColor="FEE2E2"), "H": PatternFill("solid", fgColor="E0E7FF")}
+    fonts = {"P": Font(color="15803D", bold=True), "L": Font(color="B45309", bold=True),
+             "A": Font(color="B91C1C", bold=True), "H": Font(color="4338CA")}
+
+    ws["A1"] = f"{cfg['school_name']} — Attendance report {first:%B %Y}"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = (f"Class days counted: {len(cdays)} (days anyone scanned, excluding holidays, up to {upto}). "
+                f"Generated {cfg.now():%Y-%m-%d %H:%M}")
+    ws["A2"].font = Font(color="64748B")
+    headers = ["Student ID", "Name", "Major", "Year", "Card UID", "Class days", "On time", "Late",
+               "Absent", "Attendance %", "Average arrival"]
+    ws.append([])
+    ws.append(headers)
+    for c in ws[4]:
+        c.font, c.fill, c.alignment = head_font, head_fill, Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[4].height = 22
+
+    grid_marks = {}
+    for st in studs:
+        since = (st["created_at"] or "")[:10]
+        days = [d for d in cdays if d >= since]
+        p = l_ = a = 0
+        secs = []
+        for d in days:
+            r = att.get((st["id"], d))
+            if r and r["status"] in ("Present", "Late"):
+                if r["status"] == "Present":
+                    p += 1
+                else:
+                    l_ += 1
+                if r["check_in"]:
+                    hh, mm, ss = (int(x) for x in r["check_in"].split(":"))
+                    secs.append(hh * 3600 + mm * 60 + ss)
+            else:
+                a += 1
+        rate = (p + l_) / len(days) if days else None
+        avg = (f"{(sum(secs) // len(secs)) // 3600:02d}:{(sum(secs) // len(secs)) % 3600 // 60:02d}"
+               if secs else "")
+        ws.append([st["student_code"] or "", st["name"], st["major"] or "", st["year"] or "", st["uid"],
+                   len(days), p, l_, a, rate, avg])
+        row = ws.max_row
+        ws.cell(row, 10).number_format = "0%"
+        if rate is not None:
+            ws.cell(row, 10).fill = PatternFill("solid", fgColor="DCFCE7" if rate >= 0.9 else
+                                                "FEF3C7" if rate >= 0.8 else "FEE2E2")
+        for c in ws[row]:
+            c.border = border
+        marks = []
+        for i in range(1, last.day + 1):
+            ds = date(first.year, first.month, i).isoformat()
+            if ds in hols:
+                marks.append("H")
+            elif ds > upto.isoformat() or ds < since:
+                marks.append("")
+            else:
+                r = att.get((st["id"], ds))
+                if r and r["status"] == "Present":
+                    marks.append("P")
+                elif r and r["status"] == "Late":
+                    marks.append("L")
+                elif ds in cdays:
+                    marks.append("A")
+                else:
+                    marks.append("")
+        grid_marks[st["id"]] = marks
+    for col, width in zip("ABCDEFGHIJK", (13, 28, 22, 7, 13, 11, 9, 8, 9, 13, 15)):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "C5"
+    if studs:
+        ws.auto_filter.ref = f"A4:K{ws.max_row}"
+
+    g = wb.create_sheet("Daily grid")
+    g.append(["Student ID", "Name"] + [str(i) for i in range(1, last.day + 1)])
+    g.append(["", ""] + [date(first.year, first.month, i).strftime("%a")[:2] for i in range(1, last.day + 1)])
+    for c in list(g[1]) + list(g[2]):
+        c.font, c.fill, c.alignment = head_font, head_fill, Alignment(horizontal="center")
+    for st in studs:
+        g.append([st["student_code"] or "", st["name"]] + grid_marks[st["id"]])
+        row = g.max_row
+        for i, mark in enumerate(grid_marks[st["id"]], start=3):
+            c = g.cell(row, i)
+            c.alignment = Alignment(horizontal="center")
+            if mark:
+                c.fill, c.font = fills[mark], fonts[mark]
+    g.column_dimensions["A"].width = 13
+    g.column_dimensions["B"].width = 28
+    for i in range(3, last.day + 3):
+        g.column_dimensions[get_column_letter(i)].width = 4.2
+    g.freeze_panes = "C3"
+    g.append([])
+    g.append(["", "P = on time · L = late · A = absent · H = holiday · empty = no class"])
+
+    out = io.BytesIO()
+    wb.save(out)
+    return Response(out.getvalue(),
+                    mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="attendance_{first:%Y-%m}.xlsx"'})
 
 
 # ----- settings -----
@@ -2317,8 +2581,10 @@ def change_password():
 # Daily Telegram summary (to the lecturer group)
 # ---------------------------------------------------------------------------
 def build_summary(cfg, day):
-    """HTML message for one day, or None when nobody scanned (no class day)."""
+    """HTML message for one day, or None when nobody scanned (no class day) or it's a holiday."""
     with db() as conn:
+        if conn.execute("SELECT 1 FROM holidays WHERE day = ?", (day,)).fetchone():
+            return None
         rows = conn.execute(
             "SELECT s.name, s.major, s.year, a.check_in, COALESCE(a.status, 'Absent') AS status FROM students s "
             "LEFT JOIN attendance a ON a.student_id = s.id AND a.day = ? "
@@ -2459,7 +2725,21 @@ def api_scan():
         return Response("DENY|Bad API key|\n", status=401, mimetype="text/plain")
     uid = request.form.get("uid") or request.args.get("uid", "")
     device = lcd_text(request.form.get("device", "") or "esp32", 32) or "esp32"
-    return Response(process_scan(uid, source=device) + "\n", mimetype="text/plain")
+    return Response(process_scan(uid, source=device, at=offline_time(request.form.get("ts"))) + "\n",
+                    mimetype="text/plain")
+
+
+def offline_time(ts):
+    """Tap time (Unix seconds) sent by a reader for a scan it saved while offline.
+    Accepted from 7 days ago up to 5 minutes ahead; anything else means 'now'."""
+    try:
+        t = datetime.fromtimestamp(int(ts), timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    now = datetime.now(timezone.utc)
+    if now - timedelta(days=7) <= t <= now - timedelta(seconds=30):
+        return t
+    return None
 
 
 @app.route("/api/ping")

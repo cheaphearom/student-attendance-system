@@ -4,6 +4,7 @@ Uses a temporary SQLite file, or the database in DATABASE_URL if set
 (point it at an EMPTY test database - tables are created and filled)."""
 import os
 import tempfile
+import datetime as datetime_mod
 import threading
 import unittest
 
@@ -323,6 +324,85 @@ class AttendanceTest(unittest.TestCase):
         finally:
             appmod.telegram_post = orig
             set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
+
+    def test_offline_scan_with_tap_time(self):
+        import time as _t
+        self.login()
+        self.c.post("/students/save", data={"uid": "0FF11AE0", "name": "Offline Tap", "major": "Art", "year": "1"})
+        cfg = appmod.Settings(appmod.DEFAULTS)
+        tap = datetime_mod.datetime.now(cfg.tz).replace(hour=7, minute=5, second=0, microsecond=0) - datetime_mod.timedelta(days=2)
+        r = self.c.post("/api/scan", data={"uid": "0FF11AE0", "device": "gate", "ts": str(int(tap.timestamp()))},
+                        headers=self.key)
+        self.assertTrue(r.data.decode().startswith("IN|Hi Offline Tap|IN 07:05 OK"), r.data)
+        with appmod.db() as conn:
+            a = conn.execute("SELECT a.day, a.check_in FROM attendance a JOIN students s ON s.id = a.student_id "
+                             "WHERE s.uid = '0FF11AE0'").fetchone()
+        self.assertEqual((a["day"], a["check_in"]), (tap.date().isoformat(), "07:05:00"))
+        # a time too far in the past or in the future is ignored (treated as now)
+        self.assertIsNone(appmod.offline_time(str(int(_t.time()) - 9 * 86400)))
+        self.assertIsNone(appmod.offline_time(str(int(_t.time()) + 3600)))
+        self.assertIsNone(appmod.offline_time("abc"))
+
+    def test_holidays(self):
+        self.login()
+        r = self.c.post("/holidays/add", data={"name": "Water Festival", "first": "2002-03-04", "last": "2002-03-05"},
+                        follow_redirects=True)
+        self.assertIn("Added 2 holiday day(s)", r.data.decode())
+        self.assertIn("Water Festival", self.c.get("/holidays").data.decode())
+        self.assertIn("2 holiday", r.data.decode())
+        with appmod.db() as conn:
+            sid = conn.execute("SELECT id FROM students ORDER BY id LIMIT 1").fetchone()["id"]
+            conn.execute("UPDATE students SET created_at = '2000-01-01' WHERE id = ?", (sid,))
+            other = conn.execute("INSERT INTO students (uid, name, created_at) VALUES ('H0L1DA11', 'Other', '2000-01-01')")
+            oid = conn.execute("SELECT id FROM students WHERE uid = 'H0L1DA11'").fetchone()["id"]
+            # someone scanned on the holiday (2002-03-04) and on a normal day (2002-03-06)
+            for d in ("2002-03-04", "2002-03-06"):
+                conn.execute("INSERT INTO attendance (student_id, day, check_in, status) VALUES (?, ?, '07:00:00', 'Present')", (oid, d))
+        html = self.c.get(f"/students/{sid}?month=2002-03").data.decode()
+        self.assertIn("0 of 1 class days", html)          # only 2002-03-06 counts; the holiday doesn't
+        self.assertIn("st-Holiday", html)
+        self.assertIn("Holiday: Water Festival", self.c.get("/history?date=2002-03-04").data.decode())
+        csv_text = self.c.get("/export.csv?start=2002-03-04&end=2002-03-04").data.decode("utf-8-sig")
+        self.assertIn("Holiday", csv_text)
+        self.assertNotIn("Absent", csv_text)
+        r = self.c.post("/holidays/2002-03-05/delete", follow_redirects=True)
+        self.assertIn("Holiday removed", r.data.decode())
+        self.assertEqual(appmod.app.test_client().get("/holidays").status_code, 302)  # admin only
+        with appmod.db() as conn:
+            conn.execute("DELETE FROM attendance WHERE student_id = ?", (oid,))
+            conn.execute("DELETE FROM students WHERE id = ?", (oid,))
+
+    def test_monthly_excel_report(self):
+        import io as _io
+        from openpyxl import load_workbook
+        self.login()
+        self.c.post("/students/save", data={"uid": "4E9047A1", "name": "Report Student", "student_code": "RP1",
+                                             "major": "Math", "year": "2"})
+        with appmod.db() as conn:
+            sid = conn.execute("SELECT id FROM students WHERE uid = '4E9047A1'").fetchone()["id"]
+            conn.execute("UPDATE students SET created_at = '2000-01-01' WHERE id = ?", (sid,))
+            conn.execute("INSERT INTO attendance (student_id, day, check_in, status) VALUES (?, '2003-05-05', '07:10:00', 'Present')", (sid,))
+            conn.execute("INSERT INTO attendance (student_id, day, check_in, status) VALUES (?, '2003-05-06', '07:50:00', 'Late')", (sid,))
+            conn.execute("INSERT INTO students (uid, name, created_at) VALUES ('4E9047A2', 'Peer', '2000-01-01')")
+            pid = conn.execute("SELECT id FROM students WHERE uid = '4E9047A2'").fetchone()["id"]
+            conn.execute("INSERT INTO attendance (student_id, day, check_in, status) VALUES (?, '2003-05-07', '07:00:00', 'Present')", (pid,))
+        r = self.c.get("/export/monthly.xlsx?month=2003-05")
+        self.assertEqual(r.status_code, 200)
+        wb = load_workbook(_io.BytesIO(r.data))
+        ws = wb["Summary"]
+        row = next(rw for rw in ws.iter_rows(min_row=5, values_only=True) if rw[1] == "Report Student")
+        # class days 3 (5th, 6th, 7th) -> on time 1, late 1, absent 1, rate 2/3, average arrival 07:30
+        self.assertEqual(row[5:9], (3, 1, 1, 1))
+        self.assertAlmostEqual(row[9], 2 / 3, places=3)
+        self.assertEqual(row[10], "07:30")
+        grid = wb["Daily grid"]
+        g = next(rw for rw in grid.iter_rows(min_row=3, values_only=True) if rw[1] == "Report Student")
+        self.assertEqual(g[2 + 4:2 + 7], ("P", "L", "A"))   # 5th, 6th, 7th of May
+        self.assertIn(b"Download Excel report", self.c.get("/export").data)
+        self.assertEqual(appmod.app.test_client().get("/export/monthly.xlsx").status_code, 302)  # admin only
+        with appmod.db() as conn:
+            conn.execute("DELETE FROM attendance WHERE student_id IN (?, ?)", (sid, pid))
+            conn.execute("DELETE FROM students WHERE id IN (?, ?)", (sid, pid))
 
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")

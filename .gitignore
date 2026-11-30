@@ -10,3 +10,6 @@ venv/
 
 # Vercel
 .vercel
+
+# bridge offline queue
+bridge_queue.jsonl*

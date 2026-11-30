@@ -37,6 +37,7 @@ import requests
 from flask import (Flask, Response, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from jinja2 import DictLoader
+from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -113,6 +114,12 @@ CREATE TABLE IF NOT EXISTS scans (
 CREATE INDEX IF NOT EXISTS idx_scans_uid_ts ON scans(uid, ts);
 CREATE INDEX IF NOT EXISTS idx_scans_ts ON scans(ts);
 CREATE INDEX IF NOT EXISTS idx_attendance_day ON attendance(day);
+CREATE TABLE IF NOT EXISTS login_failures (
+    key          TEXT PRIMARY KEY,
+    count        INTEGER NOT NULL,
+    first_at     TEXT NOT NULL,
+    locked_until TEXT
+);
 """
 # Same schema for Postgres. Dates/times stay TEXT so both backends behave identically.
 SCHEMA_PG = SCHEMA_SQLITE.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
@@ -176,6 +183,9 @@ DEFAULTS = {
     "telegram_max_wait": "3",
     "serial_port": "",      # local server only (Arduino UNO over USB)
     "serial_baud": "9600",
+    "summary_enabled": "1",   # daily Telegram summary to the lecturer group
+    "summary_time": "09:00",
+    "summary_sent_day": "",
 }
 GENERATED = {  # created once with random values
     "secret_key": lambda: secrets.token_hex(32),
@@ -419,6 +429,34 @@ KM.update({
     "A class day is a day when at least one student scanned a card.": "ថ្ងៃសិក្សា គឺជាថ្ងៃដែលមាននិស្សិតយ៉ាងហោចណាស់ម្នាក់បានស្កេនកាត។",
     "View attendance": "មើលវត្តមាន", "Registered": "ចុះឈ្មោះ", "Day": "ថ្ងៃ",
     "Mon": "ច", "Tue": "អ", "Wed": "ពុ", "Thu": "ព្រ", "Fri": "សុ", "Sat": "ស", "Sun": "អា",
+})
+KM.update({
+    # import
+    "Import": "នាំចូល", "Import students": "នាំចូលនិស្សិត",
+    "Upload an Excel (.xlsx) or CSV file. One row per student.": "បញ្ចូលឯកសារ Excel (.xlsx) ឬ CSV។ មួយជួរសម្រាប់និស្សិតម្នាក់។",
+    "Columns": "ជួរឈរ", "required": "ចាំបាច់", "optional": "មិនបង្ខំ",
+    "If a card UID already exists, that student is updated.": "បើលេខកាតមានរួចហើយ ព័ត៌មាននិស្សិតនោះនឹងត្រូវកែប្រែ។",
+    "Download template": "ទាញយកគំរូ", "File": "ឯកសារ", "Import file": "នាំចូលឯកសារ",
+    "Choose a file to import.": "សូមជ្រើសរើសឯកសារដើម្បីនាំចូល។",
+    "Could not read the file. Use .xlsx or a UTF-8 .csv file.": "មិនអាចអានឯកសារបានទេ។ សូមប្រើ .xlsx ឬ .csv (UTF-8)។",
+    "The file needs a header row with at least the columns: card UID, name.": "ឯកសារត្រូវមានជួរក្បាលដែលមានយ៉ាងហោចណាស់ជួរឈរ៖ card UID, name។",
+    "Import finished: {a} added, {u} updated, {s} skipped.": "នាំចូលរួចរាល់៖ បន្ថែម {a} កែប្រែ {u} រំលង {s}។",
+    "Skipped rows": "ជួរដែលបានរំលង", "row {n}": "ជួរ {n}", "missing card UID": "ខ្វះលេខកាត",
+    "missing name": "ខ្វះឈ្មោះ", "year must be 1–6": "ឆ្នាំត្រូវជា 1–6", "duplicate card UID in file": "លេខកាតស្ទួនក្នុងឯកសារ",
+    "too many rows (max {n})": "ជួរច្រើនពេក (អតិបរមា {n})",
+    # lockout
+    "Too many failed logins. Try again in {m} minutes.": "ចូលខុសច្រើនដងពេក។ សូមព្យាយាមម្តងទៀតក្នុងរយៈពេល {m} នាទី។",
+    # summary
+    "Daily summary": "សង្ខេបប្រចាំថ្ងៃ",
+    "Send a daily attendance summary to the lecturer group": "ផ្ញើសង្ខេបវត្តមានប្រចាំថ្ងៃទៅក្រុមសាស្ត្រាចារ្យ",
+    "Send at": "ផ្ញើនៅម៉ោង", "Send summary now": "ផ្ញើសង្ខេបឥឡូវនេះ",
+    "Sent once a day after this time, with absent and late students per major and year.":
+        "ផ្ញើម្តងក្នុងមួយថ្ងៃបន្ទាប់ពីម៉ោងនេះ ជាមួយនិស្សិតអវត្តមាន និងយឺត តាមជំនាញ និងឆ្នាំ។",
+    "Summary settings saved.": "បានរក្សាទុកការកំណត់សង្ខេប។", "Summary sent ✔": "បានផ្ញើសង្ខេប ✔",
+    "No summary today: nobody has scanned yet.": "គ្មានសង្ខេបថ្ងៃនេះ៖ មិនទាន់មាននរណាម្នាក់ស្កេនកាត។",
+    "Last sent: {d}": "ផ្ញើចុងក្រោយ៖ {d}", "Not sent yet": "មិនទាន់ផ្ញើ",
+    "Time must be HH:MM, e.g. 09:00.": "ម៉ោងត្រូវជាទម្រង់ HH:MM ឧ. 09:00។",
+    "Last 7 class days": "៧ ថ្ងៃសិក្សាចុងក្រោយ",
 })
 KM_DAYS = ["ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍", "អាទិត្យ"]
 KM_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"]
@@ -730,7 +768,7 @@ h2{font-size:16px;margin:0;font-weight:600}
 .page-h p{margin:4px 0 0;color:var(--mute)}
 .mute{color:var(--mute);font-size:14px}
 .hint{color:var(--mute);font-size:13px;margin-top:4px}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.panel{background:var(--surface);border:1px solid transparent;border-radius:16px;box-shadow:var(--card-shadow)}
 .panel-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 20px;border-bottom:1px solid var(--line)}
 .panel-b{padding:18px 20px}
 .stack-gap>*+*{margin-top:20px}
@@ -891,7 +929,7 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 .icon-act svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .icon-act:hover{background:var(--line-2);color:var(--ink)}
 .icon-act.del:hover{background:var(--bad-bg);color:var(--bad)}
-.notice{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 20px;margin-bottom:20px;border-color:var(--notice-line);background:var(--notice-bg)}
+.notice{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 20px;margin-bottom:20px;border:1px solid var(--notice-line);background:var(--notice-bg);box-shadow:none}
 .notice p{margin:0;font-size:14.5px}
 
 @media (max-width:1100px){.layout{grid-template-columns:1fr}.summary{grid-template-columns:repeat(3,1fr)}.summary>div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}.summary>div:nth-child(2){border-left:0}}
@@ -1017,6 +1055,36 @@ select{font:inherit;font-size:14.5px;color:var(--ink);padding:9px 12px;border:1p
 .daylist b{display:block;font-size:14px;font-weight:600}
 .daylist small{color:var(--mute);font-size:12.5px}
 @media (max-width:560px){.panel-h:has(.cal-legend){flex-direction:column;align-items:flex-start}.cal-legend{justify-content:flex-start;gap:4px 12px}.cal{gap:4px;padding:12px}.cal-d{min-height:46px;padding:5px}.cal-d .t{font-size:10.5px}.month-nav b{min-width:0}}
+
+/* softer, elevated cards */
+:root{--card-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -6px rgba(15,23,42,.08)}
+:root[data-theme=dark]{--card-shadow:none}
+:root[data-theme=dark] .panel{border-color:var(--line)}
+.panel-h{border-bottom-color:var(--line-2)}
+.panel>.panel-h:first-child{border-radius:16px 16px 0 0}
+.kpi{padding:20px 22px;transition:transform .15s ease,box-shadow .15s ease}
+.kpi:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(15,23,42,.05),0 14px 32px -8px rgba(15,23,42,.14)}
+@media (prefers-reduced-motion:reduce){.kpi{transition:none}.kpi:hover{transform:none}}
+.kpi-ic{border-radius:11px}
+.kpi-row{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}
+.spark{display:block;margin-bottom:6px;flex:none}
+dialog.modal{border-radius:18px}
+.m-f{border-radius:0 0 18px 18px}
+th:first-child{border-left:0}
+/* import dialog */
+.drop{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:26px 16px;border:2px dashed var(--input-line);border-radius:14px;background:var(--paper);cursor:pointer;text-align:center}
+.drop:hover{border-color:var(--primary)}
+.drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.drop svg{width:34px;height:34px;stroke:var(--primary);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-bottom:4px}
+.drop-name{font-size:13.5px;font-weight:600;color:var(--primary-600)}
+.cols-list{display:flex;flex-wrap:wrap;gap:6px}
+.cols-list span{font-size:13px;padding:3px 10px;border-radius:99px;background:var(--line-2);color:var(--ink-2)}
+.cols-list b{font-weight:600}
+/* settings sub-section */
+.sub-sec{margin-top:20px;padding-top:18px;border-top:1px solid var(--line-2)}
+.sub-sec h3{font-size:15px;margin:0 0 10px}
+label.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink-2)}
+@media (max-width:560px){.spark{width:64px}}
 </style></head><body>
 {% if active %}
 <div class="shell" id="shell">
@@ -1134,16 +1202,16 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset.confirm||f
 {%- endmacro %}
 <section class="kpis">
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-blue"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/></svg></span>{{ _('Arrived') if past else _('Arrived so far') }}</div>
-<p class="kpi-v num">{{ counts.present + counts.late }}<span> / {{ counts.total }}</span></p>
+<div class="kpi-row"><p class="kpi-v num">{{ counts.present + counts.late }}<span> / {{ counts.total }}</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.arrived, "#3B82F6") }}</span></div>
 {{ delta(counts.present + counts.late, prev.arrived) }}</div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></span>{{ _('On time') }}</div>
-<p class="kpi-v num">{{ counts.present }}<span> {{ (100 * counts.present / counts.total)|round|int }}%</span></p>
+<div class="kpi-row"><p class="kpi-v num">{{ counts.present }}<span> {{ (100 * counts.present / counts.total)|round|int }}%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.present, "#22C55E") }}</span></div>
 {{ delta(counts.present, prev.present) }}</div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-amber"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3L2 6M19 3l3 3"/></svg></span>{{ _('Late') }}</div>
-<p class="kpi-v num">{{ counts.late }}<span> {{ (100 * counts.late / counts.total)|round|int }}%</span></p>
+<div class="kpi-row"><p class="kpi-v num">{{ counts.late }}<span> {{ (100 * counts.late / counts.total)|round|int }}%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.late, "#F59E0B") }}</span></div>
 {{ delta(counts.late, prev.late, False) }}</div>
 <div class="panel kpi"><div class="kpi-h"><span class="kpi-ic ic-red"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 9l5 5M22 9l-5 5"/></svg></span>{{ _('Absent') }}</div>
-<p class="kpi-v num">{{ counts.absent }}<span> {{ (100 * counts.absent / counts.total)|round|int }}%</span></p>
+<div class="kpi-row"><p class="kpi-v num">{{ counts.absent }}<span> {{ (100 * counts.absent / counts.total)|round|int }}%</span></p><span title="{{ _('Last 7 class days') }}">{{ spark_svg(spark.absent, "#F87171") }}</span></div>
 {{ delta(counts.absent, prev.absent, False) }}</div>
 </section>
 {% else %}<div class="panel empty-state"><p style="margin:0 0 12px;font-size:16px;color:var(--ink)">{{ _('No students registered yet') }}</p>
@@ -1225,7 +1293,24 @@ refresh(); setInterval(refresh, 8000);
 
 "students.html": """{% extends 'base.html' %}{% block title %}{{ _('Students') }}{% endblock %}{% block body %}
 <div class="page-h"><div><h1>{{ _('Students') }}</h1><p>{{ _('{n} registered', n=rows|length) }}</p></div>
-<button type="button" onclick="openStudent()"><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg>{{ _('Add student') }}</button></div>
+<div class="row"><button type="button" class="ghost" onclick="document.getElementById('import-dlg').showModal()"><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M12 15V3M7 8l5-5 5 5M4 21h16"/></svg>{{ _('Import') }}</button>
+<button type="button" onclick="openStudent()"><svg aria-hidden="true" viewBox="0 0 24 24" style="width:17px;height:17px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg>{{ _('Add student') }}</button></div></div>
+
+<dialog class="modal" id="import-dlg" aria-labelledby="im-title">
+<form method="post" action="{{ url_for('import_students') }}" enctype="multipart/form-data">
+<div class="m-h"><div><h2 id="im-title">{{ _('Import students') }}</h2><p>{{ _('Upload an Excel (.xlsx) or CSV file. One row per student.') }}</p></div>
+<button type="button" class="icon-btn m-x" aria-label="{{ _('Close') }}" onclick="this.closest('dialog').close()"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="m-b">
+<label class="drop" id="drop"><input type="file" name="file" accept=".xlsx,.csv" required onchange="document.getElementById('drop-name').textContent=this.files[0]?this.files[0].name:''">
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/></svg>
+<b>{{ _('Import file') }}</b><span class="mute">.xlsx · .csv</span><span id="drop-name" class="drop-name"></span></label>
+<p style="margin:16px 0 6px;font-weight:600;font-size:14px">{{ _('Columns') }}</p>
+<div class="cols-list"><span><b>Card UID</b> {{ _('required') }}</span><span><b>Name</b> {{ _('required') }}</span><span>Student ID</span><span>Major</span><span>Year</span><span>Telegram chat ID</span></div>
+<p class="hint" style="margin-top:10px">{{ _('If a card UID already exists, that student is updated.') }}</p>
+</div>
+<div class="m-f" style="justify-content:space-between"><a class="btn ghost" href="{{ url_for('import_template') }}">{{ _('Download template') }}</a>
+<div class="row"><button type="button" class="ghost" onclick="this.closest('dialog').close()">{{ _('Cancel') }}</button><button>{{ _('Import') }}</button></div></div>
+</form></dialog>
 
 {% if unknown %}<div class="panel notice">
 <p>{{ _('Unknown cards scanned recently: {n}. Click one to register it.', n=unknown|length) }}</p>
@@ -1415,6 +1500,16 @@ function openStudent(s){
 <div class="field"><label for="chat">{{ _('Lecturer or department group chat ID') }}</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
 <div class="row"><button>{{ _('Save') }}</button></div></form>
 <form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">{{ _('Send test message') }}</button></form>
+<div class="sub-sec">
+<h3>{{ _('Daily summary') }}</h3>
+<form method="post" action="{{ url_for('save_summary') }}">
+<label class="check"><input type="checkbox" name="summary_enabled" value="1"{{ ' checked' if cfg.summary_enabled == '1' }}> {{ _('Send a daily attendance summary to the lecturer group') }}</label>
+<div class="row" style="margin-top:12px"><div><label for="st">{{ _('Send at') }}</label><input id="st" type="time" name="summary_time" value="{{ cfg.summary_time }}" required style="width:auto"></div><button>{{ _('Save') }}</button></div>
+<p class="hint">{{ _('Sent once a day after this time, with absent and late students per major and year.') }}
+{{ _('Last sent: {d}', d=cfg.summary_sent_day) if cfg.summary_sent_day else _('Not sent yet') }}</p>
+</form>
+<form method="post" action="{{ url_for('summary_now') }}" style="margin-top:8px"><button class="ghost">{{ _('Send summary now') }}</button></form>
+</div>
 </div></div>
 </div>
 
@@ -1484,7 +1579,7 @@ except Exception as e:  # e.g. database unreachable; retried on first request
 
 # Anyone can VIEW today's attendance and history. Everything that changes data,
 # shows card UIDs / settings, or exports files needs an admin login.
-PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static", "set_lang",
+PUBLIC_ENDPOINTS = {"login", "logout", "setup", "api_scan", "api_ping", "static", "set_lang", "api_daily_summary",
                     "today", "history", "api_scans"}
 
 
@@ -1495,7 +1590,7 @@ app.jinja_env.globals["_"] = _
 def load_user():
     g.lang = request.cookies.get("lang") if request.cookies.get("lang") in LANGS else "en"
     g.admin = None
-    if request.endpoint in ("api_scan", "api_ping", "static"):
+    if request.endpoint in ("api_scan", "api_ping", "static", "api_daily_summary"):
         return  # devices and static files (logo): no session / settings needed here
     cfg = get_cfg()
     with db() as conn:
@@ -1574,9 +1669,38 @@ def report_ctx(day):
     return {"day": day, "rows": rows, "counts": counts, "groups": [groups[k] for k in sorted(groups)],
             "day_label": long_date(d), "prev": prev_counts, "trend": trend,
             "trend_max": max([total] + [t["present"] + t["late"] for t in trend] + [1]),
+            "spark": spark_series(trend, total),
             "vs": _("vs yesterday") if is_today else _("vs previous day"),
             "same": _("same as yesterday") if is_today else _("same as previous day"),
             "past": day < get_cfg().now().date().isoformat()}
+
+
+def spark_series(trend, total):
+    """Last 7 class days (days anyone scanned) for the KPI sparklines."""
+    days = [t for t in trend if t["present"] + t["late"] > 0][-7:]
+    return {"arrived": [t["present"] + t["late"] for t in days], "present": [t["present"] for t in days],
+            "late": [t["late"] for t in days], "absent": [max(total - t["present"] - t["late"], 0) for t in days]}
+
+
+def spark_svg(values, color):
+    """Tiny inline SVG trend line (no chart library)."""
+    if len(values) < 2:
+        return ""
+    w, h, pad = 84, 30, 3
+    hi = max(max(values), 1)
+    step = (w - 2 * pad) / (len(values) - 1)
+    pts = [(pad + i * step, h - pad - (v / hi) * (h - 2 * pad)) for i, v in enumerate(values)]
+    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    area = f"{pad},{h - pad} " + line + f" {pts[-1][0]:.1f},{h - pad}"
+    lx, ly = pts[-1]
+    return Markup(f'<svg class="spark" viewBox="0 0 {w} {h}" width="{w}" height="{h}" aria-hidden="true">'
+                  f'<polygon points="{area}" fill="{color}" opacity=".12"/>'
+                  f'<polyline points="{line}" fill="none" stroke="{color}" stroke-width="2" '
+                  f'stroke-linecap="round" stroke-linejoin="round"/>'
+                  f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="2.6" fill="{color}"/></svg>')
+
+
+app.jinja_env.globals["spark_svg"] = spark_svg
 
 
 def safe_next(nxt):
@@ -1625,16 +1749,75 @@ def setup():
     return render_template("setup.html")
 
 
+
+# ---------------------------------------------------------------------------
+# Login lockout (stored in the database so it works across serverless instances)
+# ---------------------------------------------------------------------------
+LOCK_USER_FAILS = 5      # wrong passwords for one username ...
+LOCK_IP_FAILS = 30       # ... or from one IP (higher: a whole campus can share one IP)
+LOCK_WINDOW = timedelta(minutes=15)
+LOCK_TIME = timedelta(minutes=5)
+
+
+def client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return (fwd.split(",")[0].strip() or request.remote_addr or "?")[:64]
+
+
+def lock_keys(username):
+    return [("user:" + username.lower()[:64], LOCK_USER_FAILS), ("ip:" + client_ip(), LOCK_IP_FAILS)]
+
+
+def locked_minutes(conn, keys):
+    now = datetime.now(timezone.utc)
+    worst = 0
+    for key, _limit in keys:
+        r = conn.execute("SELECT locked_until FROM login_failures WHERE key = ?", (key,)).fetchone()
+        if r and r["locked_until"]:
+            until = datetime.fromisoformat(r["locked_until"])
+            if until > now:
+                worst = max(worst, int((until - now).total_seconds() // 60) + 1)
+    return worst
+
+
+def register_failure(conn, keys):
+    now = datetime.now(timezone.utc)
+    for key, limit in keys:
+        conn.lock("login:" + key)
+        r = conn.execute("SELECT count, first_at FROM login_failures WHERE key = ?", (key,)).fetchone()
+        if r is None or now - datetime.fromisoformat(r["first_at"]) > LOCK_WINDOW:
+            count, first = 1, now
+        else:
+            count, first = r["count"] + 1, datetime.fromisoformat(r["first_at"])
+        locked = (now + LOCK_TIME).isoformat() if count >= limit else None
+        if locked:
+            count, first = 0, now  # start counting again after the lock
+        conn.execute("INSERT INTO login_failures (key, count, first_at, locked_until) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET count = excluded.count, first_at = excluded.first_at, "
+                     "locked_until = COALESCE(excluded.locked_until, login_failures.locked_until)",
+                     (key, count, first.isoformat(), locked))
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         username = (request.form.get("username") or "").strip()
+        keys = lock_keys(username)
         with db() as conn:
-            a = conn.execute("SELECT id, password_hash FROM admins WHERE username = ?", (username,)).fetchone()
+            minutes = locked_minutes(conn, keys)
+            a = None if minutes else conn.execute(
+                "SELECT id, password_hash FROM admins WHERE username = ?", (username,)).fetchone()
+        if minutes:
+            flash(_("Too many failed logins. Try again in {m} minutes.", m=minutes), "error")
+            return render_template("login.html"), 429
         if a and check_password_hash(a["password_hash"], request.form.get("password") or ""):
+            with db() as conn:
+                conn.execute("DELETE FROM login_failures WHERE key = ?", (keys[0][0],))
             session.clear()
             session["admin_id"] = a["id"]
             return redirect(safe_next(request.args.get("next")))
+        with db() as conn:
+            register_failure(conn, keys)
         time.sleep(0.5)  # slow down guessing
         flash(_("Wrong username or password."), "error")
     return render_template("login.html")
@@ -1720,6 +1903,137 @@ def students():
             edit = conn.execute("SELECT * FROM students WHERE id = ?", (int(request.args["edit"]),)).fetchone()
     return render_template("students.html", active="students", rows=rows, edit=edit, majors=majors,
                            unknown=unknown, prefill=normalize_uid(request.args.get("uid", "")))
+
+
+
+# ----- bulk import -----
+IMPORT_MAX_ROWS = 5000
+IMPORT_COLUMNS = {  # normalised header -> field
+    "uid": "uid", "carduid": "uid", "card": "uid", "cardid": "uid", "rfid": "uid", "លេខកាត": "uid",
+    "name": "name", "fullname": "name", "studentname": "name", "ឈ្មោះ": "name", "ឈ្មោះពេញ": "name",
+    "studentid": "student_code", "id": "student_code", "code": "student_code", "studentcode": "student_code",
+    "អត្តលេខ": "student_code", "អត្តលេខនិស្សិត": "student_code",
+    "major": "major", "department": "major", "ជំនាញ": "major",
+    "year": "year", "yearlevel": "year", "ឆ្នាំ": "year", "ឆ្នាំទី": "year",
+    "telegram": "chat_id", "chatid": "chat_id", "telegramchatid": "chat_id", "studentstelegramchatid": "chat_id",
+}
+
+
+def read_table(filename, data):
+    """Rows (lists of strings) from an .xlsx or .csv upload."""
+    if filename.lower().endswith((".xlsx", ".xlsm")):
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        rows = []
+        for r in wb.worksheets[0].iter_rows(values_only=True):
+            cells = []
+            for v in r:
+                if v is None:
+                    v = ""
+                elif isinstance(v, float) and v.is_integer():
+                    v = int(v)  # Excel stores 55443322 as 55443322.0
+                cells.append(str(v).strip())
+            rows.append(cells)
+        return rows
+    for enc in ("utf-8-sig", "utf-16"):
+        try:
+            text = data.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise ValueError("encoding")
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    return [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), dialect)]
+
+
+@app.route("/students/import", methods=["POST"])
+def import_students():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash(_("Choose a file to import."), "error")
+        return redirect(url_for("students"))
+    try:
+        rows = read_table(f.filename, f.read())
+    except Exception:
+        flash(_("Could not read the file. Use .xlsx or a UTF-8 .csv file."), "error")
+        return redirect(url_for("students"))
+    rows = [r for r in rows if any(c for c in r)]
+    if not rows:
+        flash(_("The file needs a header row with at least the columns: card UID, name."), "error")
+        return redirect(url_for("students"))
+    header = [IMPORT_COLUMNS.get(re.sub(r"[\s_\-'’().]", "", h.lower())) for h in rows[0]]
+    if "uid" not in header or "name" not in header:
+        flash(_("The file needs a header row with at least the columns: card UID, name."), "error")
+        return redirect(url_for("students"))
+    body = rows[1:]
+    if len(body) > IMPORT_MAX_ROWS:
+        flash(_("too many rows (max {n})", n=IMPORT_MAX_ROWS), "error")
+        return redirect(url_for("students"))
+
+    added = updated = 0
+    errors, seen = [], set()
+    now_s = get_cfg().now().isoformat(timespec="seconds")
+    with db() as conn:
+        for n, r in enumerate(body, start=2):
+            rec = {}
+            for i, field in enumerate(header):
+                if field and i < len(r) and field not in rec:
+                    rec[field] = r[i].strip()
+            uid = normalize_uid(rec.get("uid"))
+            name = rec.get("name", "")
+            year_s = rec.get("year", "")
+            year_m = re.search(r"\d+", year_s)
+            if not uid:
+                errors.append((n, _("missing card UID")))
+                continue
+            if not name:
+                errors.append((n, _("missing name")))
+                continue
+            if year_s and not (year_m and 1 <= int(year_m.group()) <= 6):
+                errors.append((n, _("year must be 1–6")))
+                continue
+            if uid in seen:
+                errors.append((n, _("duplicate card UID in file")))
+                continue
+            seen.add(uid)
+            year = int(year_m.group()) if year_s else None
+            cur = conn.execute("SELECT * FROM students WHERE uid = ?", (uid,)).fetchone()
+            if cur:
+                conn.execute("UPDATE students SET name = ?, student_code = ?, major = ?, year = ?, chat_id = ? "
+                             "WHERE id = ?",
+                             (name, rec.get("student_code", cur["student_code"]) or "",
+                              rec.get("major", cur["major"]) or "",
+                              year if "year" in rec else cur["year"],
+                              rec.get("chat_id", cur["chat_id"]) or "", cur["id"]))
+                updated += 1
+            else:
+                conn.execute("INSERT INTO students (uid, student_code, name, major, year, chat_id, created_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (uid, rec.get("student_code", ""), name, rec.get("major", ""), year,
+                              rec.get("chat_id", ""), now_s))
+                added += 1
+    flash(_("Import finished: {a} added, {u} updated, {s} skipped.", a=added, u=updated, s=len(errors)),
+          "ok" if not errors else "info")
+    if errors:
+        shown = "; ".join(f"{_('row {n}', n=n)}: {msg}" for n, msg in errors[:10])
+        more = f" (+{len(errors) - 10})" if len(errors) > 10 else ""
+        flash(f"{_('Skipped rows')}: {shown}{more}", "error")
+    return redirect(url_for("students"))
+
+
+@app.route("/students/import-template.csv")
+def import_template():
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Card UID", "Name", "Student ID", "Major", "Year", "Telegram chat ID"])
+    w.writerow(["31C1BA75", "សុខា Sokha", "CS24001", "Computer Science", "2", ""])
+    w.writerow(["A1B2C3D4", "ដារ៉ា Dara", "CS24002", "Computer Science", "2", ""])
+    return Response(buf.getvalue().encode("utf-8-sig"), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="students_template.csv"'})
 
 
 @app.route("/students/save", methods=["POST"])
@@ -1998,6 +2312,138 @@ def change_password():
     return redirect(url_for("settings"))
 
 
+
+# ---------------------------------------------------------------------------
+# Daily Telegram summary (to the lecturer group)
+# ---------------------------------------------------------------------------
+def build_summary(cfg, day):
+    """HTML message for one day, or None when nobody scanned (no class day)."""
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT s.name, s.major, s.year, a.check_in, COALESCE(a.status, 'Absent') AS status FROM students s "
+            "LEFT JOIN attendance a ON a.student_id = s.id AND a.day = ? "
+            "WHERE s.created_at <= ? ORDER BY s.major, s.year, s.name", (day, day + "T99")).fetchall()
+    arrived = [r for r in rows if r["status"] != "Absent"]
+    if not arrived:
+        return None
+    e = html.escape
+    d = date.fromisoformat(day)
+    late = [r for r in rows if r["status"] == "Late"]
+    absent = [r for r in rows if r["status"] == "Absent"]
+    lines = [f"📊 <b>Daily attendance</b> — {e(cfg['school_name'])}",
+             f"🗓 {d:%A}, {d.day} {d:%B %Y}",
+             f"✅ Arrived {len(arrived)}/{len(rows)} · 🟢 On time {len(arrived) - len(late)} · "
+             f"⚠️ Late {len(late)} · ❌ Absent {len(absent)}", ""]
+    groups = {}
+    for r in rows:
+        key = ((r["major"] or "").strip().lower() or "~", r["year"] or 99)
+        groups.setdefault(key, (study_label(r) if (r["major"] or r["year"]) else "No major set", []))[1].append(r)
+
+    def names(rs, with_time=False):
+        out = [e(x["name"]) + (f" ({x['check_in'][:5]})" if with_time and x["check_in"] else "") for x in rs[:15]]
+        return ", ".join(out) + (f" +{len(rs) - 15}" if len(rs) > 15 else "")
+
+    for k in sorted(groups):
+        label, rs = groups[k]
+        g_abs = [r for r in rs if r["status"] == "Absent"]
+        g_late = [r for r in rs if r["status"] == "Late"]
+        ok = "" if (g_abs or g_late) else " ✓"
+        lines.append(f"🎓 <b>{e(label)}</b> — {len(rs) - len(g_abs)}/{len(rs)}{ok}")
+        if g_abs:
+            lines.append(f"   ❌ Absent: {names(g_abs)}")
+        if g_late:
+            lines.append(f"   ⚠️ Late: {names(g_late, True)}")
+    text = "\n".join(lines)
+    return text if len(text) < 4000 else text[:3990] + "…"
+
+
+def send_daily_summary(force=False):
+    """Send today's summary once. Safe to call often: it only sends after the
+    configured time, at most once per day (unless force=True from Settings)."""
+    ensure_db()
+    with db() as conn:
+        conn.lock("daily-summary")
+        cfg = load_settings(conn)
+        now = cfg.now()
+        day = now.date().isoformat()
+        if not force:
+            if cfg.get("summary_enabled") != "1":
+                return "disabled"
+            if now.strftime("%H:%M") < (cfg.get("summary_time") or "09:00"):
+                return "too early"
+            if cfg.get("summary_sent_day") == day:
+                return "already sent"
+        token, chat = cfg.get("telegram_bot_token", "").strip(), cfg.get("telegram_chat_id", "").strip()
+        if not token or not chat:
+            return "telegram not set up"
+        text = build_summary(cfg, day)
+        if text is None:
+            if not force:
+                save_settings(conn, {"summary_sent_day": day})  # no class today: don't check again
+            return "no class"
+        r = telegram_post(token, chat, text, timeout=8)
+        if not r.ok:
+            return f"telegram error {r.status_code}"
+        save_settings(conn, {"summary_sent_day": day})
+        return "sent"
+
+
+@app.route("/api/daily-summary", methods=["GET", "POST"])
+def api_daily_summary():
+    """Called every hour by the Vercel schedule (vercel.json). Public on purpose:
+    it can only send today's summary once, after the configured time."""
+    secret = os.environ.get("CRON_SECRET")
+    if secret and not hmac.compare_digest(request.headers.get("Authorization", ""), f"Bearer {secret}"):
+        return Response("unauthorized\n", status=401, mimetype="text/plain")
+    try:
+        result = send_daily_summary()
+    except Exception as ex:  # never fail the scheduler loudly
+        print(f"[summary] {ex}")
+        result = "error"
+    return Response(result + "\n", mimetype="text/plain")
+
+
+@app.route("/settings/summary", methods=["POST"])
+def save_summary():
+    t = (request.form.get("summary_time") or "").strip()
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", t)
+    if not m:
+        flash(_("Time must be HH:MM, e.g. 09:00."), "error")
+        return redirect(url_for("settings"))
+    with db() as conn:
+        save_settings(conn, {"summary_enabled": "1" if request.form.get("summary_enabled") else "0",
+                             "summary_time": f"{int(m.group(1)):02d}:{m.group(2)}"})
+    flash(_("Summary settings saved."), "ok")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/summary-now", methods=["POST"])
+def summary_now():
+    try:
+        result = send_daily_summary(force=True)
+    except Exception as ex:
+        result = str(ex)
+    if result == "sent":
+        flash(_("Summary sent ✔"), "ok")
+    elif result == "no class":
+        flash(_("No summary today: nobody has scanned yet."), "info")
+    elif result == "telegram not set up":
+        flash(_("Add the Telegram bot token and chat ID in Settings first."), "error")
+    else:
+        flash(_("Could not reach Telegram: {e}", e=result), "error")
+    return redirect(url_for("settings"))
+
+
+def summary_worker():
+    """Local server only: check once a minute (on Vercel the schedule does this)."""
+    while True:
+        try:
+            send_daily_summary()
+        except Exception as ex:
+            print(f"[summary] {ex}")
+        time.sleep(60)
+
+
 # ----- device API (ESP32 / bridge.py) -----
 def device_key_ok():
     ensure_db()
@@ -2040,6 +2486,7 @@ if __name__ == "__main__":
                          daemon=True).start()
     else:
         print("   Serial: off (set the UNO serial port in Settings, then restart)")
+    threading.Thread(target=summary_worker, daemon=True).start()
     print(f"   Dashboard: http://localhost:{port}" + ("" if has_admin else "  -> first visit creates the admin account"))
     print(f"   Devices:   http://<this-PC-IP>:{port}/api/scan")
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)

@@ -240,6 +240,90 @@ class AttendanceTest(unittest.TestCase):
         self.assertEqual(appmod.app.test_client().get(f"/students/{sid}").status_code, 302)  # admin only
         self.assertEqual(self.c.get("/students/999999").status_code, 302)
 
+    def test_import_csv_and_xlsx(self):
+        import io as _io
+        self.login()
+        self.c.post("/students/save", data={"uid": "E1E1E1E1", "name": "Old Name", "major": "Old"})
+        csv_text = ("Card UID;Name;Student ID;Major;Year\n"
+                    "e1 e1 e1 e1;New Name;X1;Biology;3\n"      # existing UID -> update
+                    "F2F2F2F2;សុភា Sophea;X2;Biology;1\n"       # new
+                    "F3F3F3F3;;X3;Biology;1\n"                  # missing name -> skipped
+                    "F4F4F4F4;Bad Year;X4;Biology;9\n")         # bad year -> skipped
+        r = self.c.post("/students/import", data={"file": (_io.BytesIO(csv_text.encode("utf-8-sig")), "s.csv")},
+                        content_type="multipart/form-data", follow_redirects=True)
+        html = r.data.decode()
+        self.assertIn("1 added, 1 updated, 2 skipped", html)
+        self.assertIn("missing name", html)
+        with appmod.db() as conn:
+            row = conn.execute("SELECT name, major, year FROM students WHERE uid = 'E1E1E1E1'").fetchone()
+            self.assertEqual((row["name"], row["major"], row["year"]), ("New Name", "Biology", 3))
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM students WHERE uid = 'F2F2F2F2'").fetchone())
+
+        from openpyxl import Workbook
+        wb = Workbook(); ws = wb.active
+        ws.append(["UID", "Full name", "Major", "Year"])
+        ws.append([55667788, "Excel Student", "Law", 2])   # numeric UID cell
+        buf = _io.BytesIO(); wb.save(buf); buf.seek(0)
+        r = self.c.post("/students/import", data={"file": (buf, "s.xlsx")}, content_type="multipart/form-data",
+                        follow_redirects=True)
+        self.assertIn("1 added, 0 updated, 0 skipped", r.data.decode())
+        with appmod.db() as conn:
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM students WHERE uid = '55667788' AND year = 2").fetchone())
+        # bad header
+        r = self.c.post("/students/import", data={"file": (_io.BytesIO(b"a,b\n1,2\n"), "x.csv")},
+                        content_type="multipart/form-data", follow_redirects=True)
+        self.assertIn("header row", r.data.decode())
+        self.assertIn(b"Card UID", self.c.get("/students/import-template.csv").data)
+        self.assertEqual(appmod.app.test_client().post("/students/import").status_code, 302)  # admin only
+
+    def test_login_lockout(self):
+        self.login()
+        self.c.post("/settings/admins/add", data={"username": "locky", "password": "goodpass1"})
+        c = appmod.app.test_client()
+        for _ in range(5):
+            self.assertEqual(c.post("/login", data={"username": "locky", "password": "wrong"}).status_code, 200)
+        r = c.post("/login", data={"username": "locky", "password": "goodpass1"})
+        self.assertEqual(r.status_code, 429)                       # locked even with the right password
+        self.assertIn("Too many failed logins", r.data.decode())
+        with appmod.db() as conn:
+            conn.execute("UPDATE login_failures SET locked_until = '2000-01-01T00:00:00+00:00' WHERE key = 'user:locky'")
+        self.assertEqual(c.post("/login", data={"username": "locky", "password": "goodpass1"}).status_code, 302)
+        with appmod.db() as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM login_failures WHERE key = 'user:locky'").fetchone())
+            conn.execute("DELETE FROM login_failures")
+
+    def test_daily_summary(self):
+        sent = []
+
+        class R:
+            ok, status_code = True, 200
+        orig = appmod.telegram_post
+        appmod.telegram_post = lambda token, chat, text, timeout=10: sent.append((chat, text)) or R()
+        try:
+            self.login()
+            self.c.post("/students/save", data={"uid": "A9A9A9A9", "name": "Summary Here", "major": "Music", "year": "1"})
+            self.c.post("/students/save", data={"uid": "B9B9B9B9", "name": "Summary Away", "major": "Music", "year": "1"})
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100staff", summary_enabled="1",
+                         summary_time="00:00", summary_sent_day="")
+            self.scan("A9A9A9A9")
+            r = appmod.app.test_client().post("/api/daily-summary")   # public, like the Vercel schedule
+            self.assertEqual(r.data.decode().strip(), "sent")
+            chat, text = sent[-1]
+            self.assertEqual(chat, "-100staff")
+            self.assertIn("Music, Year 1", text)
+            self.assertIn("Absent: Summary Away", text)
+            n = len(sent)
+            self.assertEqual(appmod.app.test_client().post("/api/daily-summary").data.decode().strip(), "already sent")
+            self.assertEqual(len(sent), n)                             # only once per day
+            set_settings(summary_sent_day="", summary_time="23:59")
+            if appmod.Settings(appmod.DEFAULTS).now().strftime("%H:%M") < "23:59":
+                self.assertEqual(appmod.app.test_client().get("/api/daily-summary").data.decode().strip(), "too early")
+            r = self.c.post("/settings/summary-now", follow_redirects=True)   # manual send ignores the time
+            self.assertIn("Summary sent", r.data.decode())
+        finally:
+            appmod.telegram_post = orig
+            set_settings(telegram_bot_token="", telegram_chat_id="", summary_sent_day="")
+
     def test_lcd_sanitize(self):
         self.assertEqual(appmod.lcd_name("សុខា"), "Student")
         self.assertEqual(appmod.lcd_text("a|b" + "x" * 30), ("ab" + "x" * 30)[:16])

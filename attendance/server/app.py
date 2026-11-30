@@ -761,7 +761,7 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .nav a.on svg{stroke:#60A5FA;opacity:1}
 .nav a.on::before{content:"";position:absolute;left:-14px;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
 
-main{max-width:1240px;width:100%;padding:28px 36px 60px}
+main{width:100%;max-width:none;padding:28px 36px 60px}
 h1{font-size:24px;line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em}
 h2{font-size:16px;margin:0;font-weight:600}
 .page-h{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 22px}
@@ -1469,7 +1469,7 @@ function openStudent(s){
 
 "export.html": """{% extends 'base.html' %}{% block title %}{{ _('Export') }}{% endblock %}{% block body %}
 <div class="page-h"><div><h1>{{ _('Export to Excel') }}</h1></div></div>
-<div class="panel" style="max-width:640px"><div class="panel-b">
+<div class="panel"><div class="panel-b">
 <form class="row" method="get" action="{{ url_for('export_csv') }}">
 <div><label for="start">{{ _('From') }}</label><input id="start" type="date" name="start" value="{{ start }}" required></div>
 <div><label for="end">{{ _('To') }}</label><input id="end" type="date" name="end" value="{{ end }}" required></div>

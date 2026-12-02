@@ -18,6 +18,7 @@ on the dashboard's Settings page. On first visit you create the admin account.
 Run locally:  python app.py
 """
 
+import atexit
 import csv
 import hashlib
 import hmac
@@ -245,12 +246,52 @@ class Conn:
             self.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))
 
 
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def pg_pool():
+    """A small pool of open Postgres connections, reused across requests.
+
+    Opening a connection to Neon (TCP + TLS + login, often across the internet)
+    costs ~0.3-1 s; a page used to open 3-6 of them. Reusing open connections
+    makes that almost free. Stale connections (Neon sleeps after idle) are
+    checked and replaced automatically. Returns None if psycopg_pool is missing."""
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                try:
+                    from psycopg_pool import ConnectionPool
+                except ImportError:
+                    return None
+                _pool = ConnectionPool(
+                    DATABASE_URL, min_size=1, max_size=int(os.environ.get("DB_POOL_MAX") or 8),
+                    # prepare_threshold=None: safe with Neon's pooled (PgBouncer) endpoint
+                    kwargs={"row_factory": dict_row, "prepare_threshold": None, "connect_timeout": 10},
+                    check=ConnectionPool.check_connection,   # replace connections Neon has closed
+                    max_idle=240, timeout=20, name="attendance", open=True)
+    return _pool
+
+
+def _close_pool():
+    if _pool is not None:
+        try:
+            _pool.close(timeout=1)
+        except Exception:
+            pass
+
+
+atexit.register(_close_pool)
+
+
 @contextmanager
 def db():
+    pool = None
     if USE_PG:
-        # prepare_threshold=None: safe with Neon's pooled (PgBouncer) endpoint
-        raw = psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=None,
-                              connect_timeout=10)
+        pool = pg_pool()
+        raw = pool.getconn() if pool else psycopg.connect(
+            DATABASE_URL, row_factory=dict_row, prepare_threshold=None, connect_timeout=10)
     else:
         raw = sqlite3.connect(DB_PATH, timeout=10)
         raw.row_factory = sqlite3.Row
@@ -259,10 +300,16 @@ def db():
         yield Conn(raw)
         raw.commit()
     except Exception:
-        raw.rollback()
+        try:
+            raw.rollback()
+        except Exception:
+            pass   # broken connection: the pool throws it away
         raise
     finally:
-        raw.close()
+        if pool:
+            pool.putconn(raw)
+        else:
+            raw.close()
 
 
 # ---------------------------------------------------------------------------

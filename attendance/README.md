@@ -413,6 +413,16 @@ to quit. Use `--url https://your-app.vercel.app` to test the hosted server, or `
 the prompt. The device key is on **Settings → Device key**. Taps appear in the Arrivals feed as *simulator* and send
 real Telegram messages.
 
+## Speed
+
+- The server keeps a small **pool of open database connections** and reuses them. Opening a new connection to
+  Neon costs ~0.3–1 s, and a page used to open 3–6 of them. Set `DB_POOL_MAX` (default 8) to change the pool size.
+- **Keep Vercel and Neon in the same region.** `vercel.json` runs the server in `sin1` (Singapore). Check your Neon
+  project's region (Neon console → project → Settings). If Neon is in Singapore (`aws-ap-southeast-1`), it matches.
+  If it is somewhere else (e.g. US East), every query crosses the ocean: either move the Neon project, or change
+  `"regions"` in `vercel.json` to the Vercel region next to your database (US East = `iad1`).
+- The first visit after a quiet period is slower (~1–2 s) because Neon wakes up from sleep (free plan).
+
 ## 6. Troubleshooting
 
 | Problem | Fix |

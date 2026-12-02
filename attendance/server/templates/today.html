@@ -17,7 +17,7 @@
 {% if last_reply %}<div class="result">{{ _('Reader would show:') }} <b>{{ last_reply.split('|')[1] }}</b> / <b>{{ last_reply.split('|')[2] }}</b> <span class="pill p-{{ last_reply.split('|')[0] }}">{{ _({'IN':'In','OUT':'Out','INFO':'Again','DENY':'Denied'}.get(last_reply.split('|')[0], 'Denied')) }}</span></div>{% endif %}
 </div></div>
 <div class="panel"><div class="panel-h"><h2>Telegram</h2></div><div class="panel-b">
-<p class="mute" style="margin:0 0 12px">{% if tg_ok %}{{ _('Students get their own messages. The lecturer group gets unknown cards and the summaries.') }}{% else %}{{ _('Not set up yet. Add the bot token and chat ID in') }} <a href="{{ url_for('settings') }}">{{ _('Settings') }}</a>.{% endif %}
+<p class="mute" style="margin:0 0 12px">{% if tg_ok %}{{ _('Students get their own messages. The lecturer group gets unknown cards and the summaries.') if cfg.notify_group_scans != '1' else _('Messages go to the lecturer group, and to students who have a chat ID.') }}{% else %}{{ _('Not set up yet. Add the bot token and chat ID in') }} <a href="{{ url_for('settings') }}">{{ _('Settings') }}</a>.{% endif %}
 {% if serial_text %}<br>Arduino UNO: {{ serial_text }}{% endif %}</p>
 <form method="post" action="{{ url_for('test_telegram') }}"><button class="ghost">{{ _('Send test message') }}</button></form>
 </div></div>

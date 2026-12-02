@@ -30,6 +30,8 @@
  placeholder="{{ _('Saved, ends in {x}. Leave empty to keep it.', x=cfg.telegram_bot_token[-4:]) if cfg.telegram_bot_token else _('From @BotFather, e.g. 123456789:AAH…') }}">
 {% if cfg.telegram_bot_token %}<label class="hint" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" name="clear_token" value="1"> {{ _('Remove the saved token') }}</label>{% endif %}</div>
 <div class="field"><label for="chat">{{ _('Lecturer or department group chat ID') }}</label><input id="chat" name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="-1001234567890"></div>
+<div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="notify_group_scans" value="1" style="width:auto" {{ 'checked' if cfg.notify_group_scans == '1' }}> {{ _('Send every check-in and check-out to this group') }}</label>
+<div class="hint">{{ _('Off: the group only gets unknown cards and the summaries. Students with a chat ID always get their own messages.') }}</div></div>
 <div class="row"><button>{{ _('Save') }}</button></div></form>
 <form method="post" action="{{ url_for('test_telegram') }}" style="margin-top:10px"><button class="ghost">{{ _('Send test message') }}</button></form>
 <div class="sub-sec"><h3>{{ _('Bot commands for students') }}</h3>

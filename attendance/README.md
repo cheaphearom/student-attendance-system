@@ -105,7 +105,7 @@ Who gets what:
 
 | Message | Lecturer group / channel | Student (own chat ID) |
 |---|---|---|
-| Gate check-in / check-out | — | short text |
+| Gate check-in / check-out | short text (switch in Settings → Telegram, on by default) | short text |
 | Classroom tap | — | short text |
 | Unknown card | short text | — |
 | Class summary (after each class) | **image card** + names (or the subject's lecturer chat) | — |

@@ -444,7 +444,7 @@ class AttendanceTest(unittest.TestCase):
             self.login()
             self.c.post("/students/save", data={"uid": "CA4DCA4D", "name": "ស្រីនាង Card Test", "student_code": "CT1",
                                                  "major": "Design", "year": "1", "chat_id": "4242"})
-            set_settings(telegram_bot_token="T", telegram_chat_id="-100staff")
+            set_settings(telegram_bot_token="T", telegram_chat_id="-100staff", notify_group_scans="0")
             self.scan("CA4DCA4D")
             self.scan("0BADCA4D")                              # unknown card
             import time as _t; _t.sleep(0.5)
@@ -461,9 +461,23 @@ class AttendanceTest(unittest.TestCase):
             png = appmod.card_png("info", appmod.Settings(appmod.DEFAULTS), "Daily attendance", "Monday", "5/6",
                                   "On time 4", "Summary", "Daily summary")
             self.assertEqual(Image.open(_io.BytesIO(png)).size, (1000, 460))
+            # switch on (default): the group also gets every check-in / check-out
+            sent.clear()
+            set_settings(notify_group_scans="1")
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM attendance WHERE student_id = (SELECT id FROM students WHERE uid = 'CA4DCA4D')")
+                conn.execute("DELETE FROM scans WHERE uid = 'CA4DCA4D'")
+            self.scan("CA4DCA4D")
+            _t.sleep(0.5)
+            self.assertEqual(sorted(x[0] for x in sent if "Card Test" in x[1]), ["-100staff", "4242"])
+            # and the switch is saved from the Settings form
+            self.c.post("/settings/telegram", data={"telegram_chat_id": "-100staff"})
+            self.assertEqual(setting("notify_group_scans"), "0")
+            self.c.post("/settings/telegram", data={"telegram_chat_id": "-100staff", "notify_group_scans": "1"})
+            self.assertEqual(setting("notify_group_scans"), "1")
         finally:
             appmod._telegram_send_one = orig
-            set_settings(telegram_bot_token="", telegram_chat_id="")
+            set_settings(telegram_bot_token="", telegram_chat_id="", notify_group_scans="1")
 
     def test_class_attendance(self):
         """Classroom reader: on time / late / wrong class / no class, closing a

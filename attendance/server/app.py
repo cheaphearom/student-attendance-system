@@ -282,6 +282,7 @@ DEFAULTS = {
     "summary_enabled": "1",   # daily Telegram summary to the lecturer group
     "summary_time": "09:00",
     "summary_sent_day": "",
+    "notify_group_scans": "1",   # 1 = the lecturer group also gets every gate check-in / check-out
     # class (per-session) attendance with a reader in each classroom
     "class_open_before": "15",   # minutes before the start a tap already counts
     "class_late_minutes": "10",  # minutes after the start a tap is still on time
@@ -733,6 +734,11 @@ KM.update({
     "{m} still has students. Change their major first.": "{m} នៅមាននិស្សិត។ សូមប្ដូរជំនាញរបស់ពួកគេជាមុន។",
     "{n} students": "និស្សិត {n} នាក់",
     "1 student": "និស្សិត 1 នាក់",
+    "Send every check-in and check-out to this group": "ផ្ញើរាល់ការចូល និងចេញ ទៅក្រុមនេះ",
+    "Messages go to the lecturer group, and to students who have a chat ID.":
+        "សារត្រូវផ្ញើទៅក្រុមសាស្ត្រាចារ្យ និងទៅនិស្សិតដែលមាន Chat ID។",
+    "Off: the group only gets unknown cards and the summaries. Students with a chat ID always get their own messages.":
+        "បិទ៖ ក្រុមទទួលបានតែកាតមិនស្គាល់ និងសេចក្ដីសង្ខេប។ និស្សិតដែលមាន chat ID តែងតែទទួលសាររបស់ខ្លួន។",
     "Gets one summary after each class. Empty = the department chat, or the main group.":
         "ទទួលសេចក្ដីសង្ខេបមួយក្រោយថ្នាក់នីមួយៗ។ ទុកទទេ = chat របស់ដេប៉ាតឺម៉ង់ ឬក្រុមធំ។",
     "Monday": "ថ្ងៃច័ន្ទ", "Tuesday": "ថ្ងៃអង្គារ", "Wednesday": "ថ្ងៃពុធ", "Thursday": "ថ្ងៃព្រហស្បតិ៍",
@@ -1117,7 +1123,9 @@ def process_scan(raw_uid, source="unknown", at=None):
             text += "\n<i>Saved offline by the reader, sent later</i>"
         # Scans are short text messages (images only for summaries). The student
         # gets their own check-in/out; the lecturer group only hears about unknown cards.
-        telegram_notify(cfg, text, chat, staff=card[0] == "unknown")
+        # The student gets their own check-in/out. The lecturer group always gets unknown cards,
+        # and every check-in/out too when "Send every check-in to the group" is on (Settings).
+        telegram_notify(cfg, text, chat, staff=card[0] == "unknown" or cfg.get("notify_group_scans") == "1")
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -3450,7 +3458,8 @@ def save_general():
 @app.route("/settings/telegram", methods=["POST"])
 def save_telegram():
     f = request.form
-    values = {"telegram_chat_id": (f.get("telegram_chat_id") or "").strip()}
+    values = {"telegram_chat_id": (f.get("telegram_chat_id") or "").strip(),
+              "notify_group_scans": "1" if f.get("notify_group_scans") else "0"}
     token = (f.get("telegram_bot_token") or "").strip()
     if f.get("clear_token"):
         values["telegram_bot_token"] = ""

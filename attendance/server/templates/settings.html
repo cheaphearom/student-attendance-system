@@ -6,7 +6,7 @@
 <form method="post" action="{{ url_for('save_general') }}">
 <div class="field"><label for="school_name">{{ _('University name') }}</label><input id="school_name" name="school_name" required value="{{ cfg.school_name }}"></div>
 <div class="fgrid" style="margin-bottom:14px">
-<div><label for="late_after">{{ _('Late after') }}</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">{{ _('24-hour time, e.g. 07:30') }}</div></div>
+<div><label for="late_after">{{ _('Late after') }}</label><input id="late_after" name="late_after" required pattern="[0-2]?[0-9]:[0-5][0-9]" value="{{ cfg.late_after }}"><div class="hint">{{ _('Only on days without classes. With classes: first class start + late minutes') }}</div></div>
 <div><label for="timezone">{{ _('Time zone') }}</label><input id="timezone" name="timezone" required value="{{ cfg.timezone }}"><div class="hint">{{ _('e.g. Asia/Phnom_Penh') }}</div></div>
 <div><label for="co">{{ _('Earliest check-out') }}</label><input id="co" type="number" min="0" max="1440" name="checkout_after_minutes" value="{{ cfg.checkout_after_minutes }}"><div class="hint">{{ _('Minutes after arriving') }}</div></div>
 <div><label for="cd">{{ _('Ignore repeat taps') }}</label><input id="cd" type="number" min="0" max="3600" name="scan_cooldown_seconds" value="{{ cfg.scan_cooldown_seconds }}"><div class="hint">{{ _('Seconds') }}</div></div>

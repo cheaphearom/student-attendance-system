@@ -110,6 +110,40 @@ class AttendanceTest(unittest.TestCase):
         finally:
             set_settings(checkout_after_minutes=60, scan_cooldown_seconds=10)
 
+    def test_checkin_follows_timetable(self):
+        """Gate check-in is late after the student's first class today starts (+ class_late_minutes);
+        on a day without classes the fixed 'Late after' time is used."""
+        self.login()
+        self.c.post("/students/save", data={"uid": "FF00FF01", "name": "Kanha", "major": "Late Major", "year": "4"})
+        self.c.post("/students/save", data={"uid": "FF00FF02", "name": "Nita", "major": "No Class Major", "year": "4"})
+        self.c.post("/students/save", data={"uid": "FF00FF03", "name": "Rith", "major": "Late Major", "year": "4"})
+        with appmod.db() as conn:
+            day = appmod.load_settings(conn).now().date().isoformat()
+            conn.execute("INSERT INTO subjects (code, name, year, majors, created_at) "
+                         "VALUES ('LATE1', 'Late Subject', 4, 'Late Major', 'x')")
+            sid = conn.execute("SELECT id FROM subjects WHERE code = 'LATE1'").fetchone()["id"]
+            # first class today starts 23:58 -> a tap now is before start + 10 min = on time
+            conn.execute("INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at, on_day) "
+                         "VALUES (?, 0, '23:58', '23:59', 'LATE', 'x', ?)", (sid, day))
+        set_settings(late_after="00:00", class_late_minutes=1)
+        try:
+            # has a class later today: on time, even though the fixed gate time (00:00) has passed
+            self.assertTrue(self.scan("FF00FF01").data.decode().strip().endswith(" OK"))
+            # no class today: fixed 'Late after' 00:00 -> late
+            self.assertTrue(self.scan("FF00FF02").data.decode().strip().endswith(" LATE"))
+            # class started at 00:00 -> late after 00:01
+            with appmod.db() as conn:
+                conn.execute("UPDATE timetable SET start_time = '00:00' WHERE subject_id = ?", (sid,))
+            reply = self.scan("FF00FF03").data.decode().strip()
+            with appmod.db() as conn:
+                now_hm = appmod.load_settings(conn).now().strftime("%H:%M")
+            if now_hm > "00:01":
+                self.assertTrue(reply.endswith(" LATE"), reply)
+        finally:
+            set_settings(late_after="07:30", class_late_minutes=10)
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM timetable WHERE subject_id = ?", (sid,))
+
     def test_checkout_follows_timetable(self):
         """Check-out before the student's last class of the day ends is flagged 'Left early'."""
         self.login()

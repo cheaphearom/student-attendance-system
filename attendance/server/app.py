@@ -537,7 +537,8 @@ KM = {
         "មួយជួរសម្រាប់និស្សិតម្នាក់ក្នុងមួយថ្ងៃ រួមទាំងអវត្តមាន។ ឯកសារបើកក្នុង Excel បានភ្លាមៗ ហើយបង្ហាញឈ្មោះជាអក្សរខ្មែរបានត្រឹមត្រូវ។",
     # settings
     "University and rules": "សាកលវិទ្យាល័យ និងច្បាប់", "Late after": "យឺតបន្ទាប់ពីម៉ោង",
-    "24-hour time, e.g. 07:30": "ម៉ោង ២៤ ឧ. 07:30", "Time zone": "តំបន់ម៉ោង", "e.g. Asia/Phnom_Penh": "ឧ. Asia/Phnom_Penh",
+    "24-hour time, e.g. 07:30": "ម៉ោង ២៤ ឧ. 07:30",
+    "Only on days without classes. With classes: first class start + late minutes": "សម្រាប់តែថ្ងៃគ្មានថ្នាក់។ ថ្ងៃមានថ្នាក់៖ ម៉ោងចាប់ផ្តើមថ្នាក់ដំបូង + នាទីយឺត", "Time zone": "តំបន់ម៉ោង", "e.g. Asia/Phnom_Penh": "ឧ. Asia/Phnom_Penh",
     "Earliest check-out": "ចេញបានឆាប់បំផុត", "Minutes after arriving": "នាទីក្រោយពេលមកដល់",
     "Ignore repeat taps": "មិនរាប់ការស្កេនដដែលៗ", "Seconds": "វិនាទី", "Save": "រក្សាទុក",
     "Saved, ends in {x}. Leave empty to keep it.": "បានរក្សាទុក (ចុងបញ្ចប់ {x})។ ទុកទទេដើម្បីរក្សាដដែល។",
@@ -1140,7 +1141,7 @@ def process_scan(raw_uid, source="unknown", at=None):
                 if recent:
                     result, reply = "INFO", fmt_reply("INFO", f"Hi {name}", "Already scanned")
                 elif att is None or not att["check_in"]:
-                    late = hm > cfg.late_after
+                    late = hm > gate_late_after(conn, cfg, st, day)
                     conn.execute(
                         "INSERT INTO attendance (student_id, day, check_in, status) "
                         "VALUES (?, ?, ?, ?) ON CONFLICT(student_id, day) DO UPDATE "
@@ -1332,16 +1333,30 @@ def subject_overrides(conn):
     return ov
 
 
-def last_class_end(conn, st, ds):
-    """'HH:MM' when the student's last class on day `ds` ends, from the timetable
-    (weekly classes, make-up classes, minus cancelled ones). None on a holiday or
-    a day without classes; then check-out follows only checkout_after_minutes."""
+def class_span(conn, st, ds):
+    """('HH:MM' first class start, 'HH:MM' last class end) for the student on day `ds`,
+    from the timetable (weekly classes, make-up classes, minus cancelled ones).
+    (None, None) on a holiday or a day without classes."""
     if conn.execute("SELECT 1 FROM holidays WHERE day = ?", (ds,)).fetchone():
-        return None
+        return None, None
     dmap, ov = dept_map(conn), subject_overrides(conn)
-    ends = [c["end_time"][:5] for c in day_sessions(conn, ds)
-            if not c["cancel_day"] and in_group(c, st, dmap, ov)]
-    return max(ends) if ends else None
+    mine = [c for c in day_sessions(conn, ds) if not c["cancel_day"] and in_group(c, st, dmap, ov)]
+    if not mine:
+        return None, None
+    return min(c["start_time"][:5] for c in mine), max(c["end_time"][:5] for c in mine)
+
+
+def last_class_end(conn, st, ds):
+    """'HH:MM' when the student's last class on day `ds` ends. None on a holiday or
+    a day without classes; then check-out follows only checkout_after_minutes."""
+    return class_span(conn, st, ds)[1]
+
+
+def gate_late_after(conn, cfg, st, ds):
+    """Linked to the timetable: late = after the student's first class today starts
+    + class_late_minutes. On a day without classes, the fixed 'Late after' time."""
+    first = class_span(conn, st, ds)[0]
+    return class_late_after(cfg, first) if first else cfg.late_after
 
 
 def leave_on(conn, student_id, ds):

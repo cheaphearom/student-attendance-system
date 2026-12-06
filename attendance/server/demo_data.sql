@@ -1,4 +1,4 @@
--- Small demo data for TODAY: 5 students, 3 subjects, today's classes only.
+-- Small demo data: 5 students, 3 subjects, a weekly timetable (repeats every week).
 -- Run it in Neon: Console -> your project -> SQL Editor -> paste -> Run.
 -- Run it 0-30 min before the demo: class times are set from the time you run it.
 -- Keeps your admins and settings (Telegram, device key, gate times ...). Cambodia time.
@@ -32,15 +32,29 @@ INSERT INTO subjects (code, name, lecturer, year, department_id, majors, created
   ('SE205', 'Mobile App',            'Ms. Sophy', 2, NULL, 'Software Engineering', '2026-01-01T00:00:00'),
   ('NE203', 'Routing and Switching', 'Mr. Rith',  2, NULL, 'Network Engineering',  '2026-01-01T00:00:00');
 
--- 5) Classes TODAY only (set from now):
+-- 5) Weekly timetable: every class repeats every week on the same day.
+--    5a) Normal week (Mon-Sat), on every weekday EXCEPT today's.
+INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at)
+SELECT s.id, v.wd, v.st, v.en, v.room, to_char(now() AT TIME ZONE 'Asia/Phnom_Penh', 'YYYY-MM-DD"T"HH24:MI:SS')
+FROM (VALUES ('SE202', 0, '07:30', '09:00', 'LAB1'), ('SE202', 2, '07:30', '09:00', 'LAB1'),
+             ('SE205', 1, '09:15', '10:45', 'R202'), ('SE205', 3, '09:15', '10:45', 'R202'),
+             ('SE202', 4, '13:00', '14:30', 'LAB1'),
+             ('NE203', 0, '09:15', '10:45', 'R301'), ('NE203', 2, '13:00', '14:30', 'R301'),
+             ('NE203', 4, '07:30', '09:00', 'R301'), ('NE203', 5, '07:30', '09:00', 'R301'))
+       AS v(code, wd, st, en, room)   -- weekday: 0 = Monday ... 6 = Sunday
+JOIN subjects s ON s.code = v.code
+WHERE v.wd <> extract(isodow FROM now() AT TIME ZONE 'Asia/Phnom_Penh')::int - 1;
+
+--    5b) TODAY's weekday: times set from now, so the demo works at any hour.
+--        These also repeat every week on this weekday.
 --    Software Engineering: SE202 in LAB1  starts in 10 min (gate tap now = OK, classroom tap now = on time)
 --                          SE205 in R202  until 2 hours from now (check-out before that = Left early)
 --    Network Engineering:  NE203 in R301  started 1 hour ago (gate tap now = LATE), ends in 30 min
---    Accounting (Sophea):  no class today -> gate uses the fixed 'Late after' (07:30)
-INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at, on_day)
+--    Accounting (Sophea):  no class -> gate uses the fixed 'Late after' (07:30)
+INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at)
 SELECT s.id, extract(isodow FROM n)::int - 1,
        to_char(n + v.s * interval '1 minute', 'HH24:MI'), to_char(n + v.e * interval '1 minute', 'HH24:MI'),
-       v.room, to_char(n - interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS'), to_char(n, 'YYYY-MM-DD')
+       v.room, to_char(n - interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS')
 FROM (VALUES ('SE202', 10, 55, 'LAB1'), ('SE205', 60, 120, 'R202'), ('NE203', -60, 30, 'R301'))
        AS v(code, s, e, room)
 JOIN subjects s ON s.code = v.code
@@ -55,8 +69,9 @@ FROM (VALUES ('SE24001', '07:05:00', '16:35:00', 'Present', NULL),
              ('AC25001', '07:20:00', '11:30:00', 'Present', NULL)) AS v(code, cin, cout, status, early)
 JOIN students st ON st.student_code = v.code;
 
--- Check: 5 students, 3 subjects, 3 classes today, 4 gate records yesterday
+-- Check: 5 students, 3 subjects, 10-12 classes a week, 4 gate records yesterday, and today's classes
 SELECT (SELECT COUNT(*) FROM students) AS students, (SELECT COUNT(*) FROM subjects) AS subjects,
-       (SELECT COUNT(*) FROM timetable) AS classes_today, (SELECT COUNT(*) FROM attendance) AS gate_records,
+       (SELECT COUNT(*) FROM timetable) AS classes_a_week, (SELECT COUNT(*) FROM attendance) AS gate_records,
        (SELECT string_agg(s.code || ' ' || t.start_time || '-' || t.end_time || ' ' || t.room, ', ' ORDER BY t.start_time)
-          FROM timetable t JOIN subjects s ON s.id = t.subject_id) AS today;
+          FROM timetable t JOIN subjects s ON s.id = t.subject_id
+         WHERE t.weekday = extract(isodow FROM now() AT TIME ZONE 'Asia/Phnom_Penh')::int - 1) AS today;

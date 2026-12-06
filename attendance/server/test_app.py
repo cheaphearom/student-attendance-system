@@ -110,6 +110,54 @@ class AttendanceTest(unittest.TestCase):
         finally:
             set_settings(checkout_after_minutes=60, scan_cooldown_seconds=10)
 
+    def test_checkout_follows_timetable(self):
+        """Check-out before the student's last class of the day ends is flagged 'Left early'."""
+        self.login()
+        self.c.post("/students/save", data={"uid": "EE00EE01", "name": "Vanna", "major": "Early Major", "year": "4"})
+        self.c.post("/students/save", data={"uid": "EE00EE02", "name": "Bopha", "major": "Early Major", "year": "4"})
+        day = appmod.Settings(appmod.DEFAULTS).now().date().isoformat()
+        with appmod.db() as conn:
+            cfg = appmod.load_settings(conn)
+            day = cfg.now().date().isoformat()
+            conn.execute("INSERT INTO subjects (code, name, year, majors, created_at) "
+                         "VALUES ('EARLY1', 'Early Subject', 4, 'Early Major', 'x')")
+            sid = conn.execute("SELECT id FROM subjects WHERE code = 'EARLY1'").fetchone()["id"]
+            # a make-up class today until 23:59 (still on), and a cancelled one that would end later
+            conn.execute("INSERT INTO timetable (subject_id, weekday, start_time, end_time, room, created_at, on_day) "
+                         "VALUES (?, 0, '00:00', '23:59', 'EARLY', 'x', ?)", (sid, day))
+        sent = []
+        orig = appmod._telegram_send_one
+        appmod._telegram_send_one = lambda token, chat_id, text, timeout, photo=None: sent.append((chat_id, text))
+        set_settings(checkout_after_minutes=0, scan_cooldown_seconds=0,
+                     telegram_bot_token="T", telegram_chat_id="-100staff", notify_group_scans="0")
+        try:
+            self.assertTrue(self.scan("EE00EE01").data.decode().startswith("IN|"))
+            reply = self.scan("EE00EE01").data.decode().strip()
+            self.assertTrue(reply.startswith("OUT|Bye Vanna|OUT ") and reply.endswith(" EARLY"), reply)
+            self.assertLessEqual(len(reply.split("|")[2]), 16)   # fits the LCD
+            with appmod.db() as conn:
+                row = conn.execute("SELECT a.left_early FROM attendance a JOIN students s ON s.id = a.student_id "
+                                   "WHERE s.uid = 'EE00EE01' AND a.day = ?", (day,)).fetchone()
+            self.assertEqual(row["left_early"], "23:59")
+            import time; time.sleep(0.3)
+            early_msgs = [c for c, t in sent if "Left early" in t]
+            self.assertIn("-100staff", early_msgs)           # staff group hears about early leavers
+            self.assertIn(b"Left early", self.c.get("/").data)
+            self.assertIn("23:59", self.c.get(f"/export.csv?start={day}&end={day}").data.decode("utf-8-sig"))
+
+            # class already over (ends 00:00) -> a normal check-out
+            with appmod.db() as conn:
+                conn.execute("UPDATE timetable SET end_time = '00:00' WHERE subject_id = ?", (sid,))
+            self.assertTrue(self.scan("EE00EE02").data.decode().startswith("IN|"))
+            reply = self.scan("EE00EE02").data.decode().strip()
+            self.assertTrue(reply.startswith("OUT|Bye Bopha|OUT ") and not reply.endswith("EARLY"), reply)
+        finally:
+            appmod._telegram_send_one = orig
+            set_settings(checkout_after_minutes=60, scan_cooldown_seconds=10, telegram_bot_token="", telegram_chat_id="")
+            with appmod.db() as conn:
+                conn.execute("DELETE FROM timetable WHERE subject_id = ?", (sid,))
+                conn.execute("DELETE FROM subjects WHERE id = ?", (sid,))
+
     def test_settings_pages(self):
         self.login()
         r = self.c.post("/settings/general", data={"school_name": "Sunrise", "timezone": "Asia/Phnom_Penh",

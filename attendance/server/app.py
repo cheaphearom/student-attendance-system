@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS attendance (
     check_in   TEXT,
     check_out  TEXT,
     status     TEXT,
+    left_early TEXT,
     UNIQUE(student_id, day)
 );
 CREATE TABLE IF NOT EXISTS scans (
@@ -410,6 +411,7 @@ def migrate_students(conn):
         conn.execute("UPDATE subjects SET majors = major WHERE major IS NOT NULL AND major != ''")
     for table, col, typ in (("subjects", "lecturer_id", "INTEGER"), ("timetable", "on_day", "TEXT"),
                             ("class_attendance", "note", "TEXT"), ("class_attendance", "marked_by", "TEXT"),
+                            ("attendance", "left_early", "TEXT"),
                             ("admins", "role", "TEXT NOT NULL DEFAULT 'admin'"), ("admins", "full_name", "TEXT")):
         cols = table_columns(conn, table)
         if cols and col not in cols:
@@ -493,7 +495,8 @@ KM = {
     "On time": "ទាន់ម៉ោង", "Late": "យឺត", "Absent": "អវត្តមាន", "Present": "ទាន់ម៉ោង",
     "No students registered yet": "មិនទាន់មាននិស្សិតចុះឈ្មោះនៅឡើយ", "Register students": "ចុះឈ្មោះនិស្សិត",
     "An admin needs to register the students' cards first.": "អ្នកគ្រប់គ្រងត្រូវចុះឈ្មោះកាតរបស់និស្សិតជាមុនសិន។",
-    "{a} of {b} in": "មក {a}/{b}", "Student": "និស្សិត", "Time in": "ម៉ោងចូល", "Time out": "ម៉ោងចេញ",
+    "{a} of {b} in": "មក {a}/{b}", "Student": "និស្សិត", "Time in": "ម៉ោងចូល", "Time out": "ម៉ោងចេញ", "Left early": "ចេញមុនម៉ោង",
+    "Classes until {t}": "មានថ្នាក់រហូតដល់ {t}",
     "Status": "ស្ថានភាព", "Recent scans": "ការស្កេនថ្មីៗ", "Live": "ផ្ទាល់", "Offline": "ដាច់ការតភ្ជាប់",
     "Loading…": "កំពុងផ្ទុក…", "Try a card": "សាកល្បងកាត",
     "Card UID, without a reader": "លេខ UID កាត (មិនចាំបាច់ម៉ាស៊ីនអាន)", "Scan": "ស្កេន",
@@ -1051,13 +1054,15 @@ def msg_check_in(cfg, st, day, t, late):
             f"{day} {t[:5]} · {e(cfg['school_name'])}")
 
 
-def msg_check_out(cfg, st, day, t, check_in):
+def msg_check_out(cfg, st, day, t, check_in, classes_until=None):
+    """`classes_until` ('HH:MM') is set when the student left before their last class ended."""
     e = html.escape
     code = f" ({e(st['student_code'])})" if st["student_code"] else ""
-    return (f"<b>Check-out</b>\n"
+    early = f"\nLeft early: classes until {classes_until}" if classes_until else ""
+    return (f"<b>Check-out{' · Left early' if classes_until else ''}</b>\n"
             f"{e(st['name'])}{code}\n"
             f"{e(study_label(st))}\n"
-            f"{day} {t[:5]} · arrived {check_in} · {e(cfg['school_name'])}")
+            f"{day} {t[:5]} · arrived {check_in} · {e(cfg['school_name'])}{early}")
 
 
 def msg_unknown(cfg, uid, day, t):
@@ -1151,12 +1156,18 @@ def process_scan(raw_uid, source="unknown", at=None):
                 else:
                     cin = datetime.combine(ts.date(), datetime.strptime(att["check_in"], "%H:%M:%S").time(), ts.tzinfo)
                     if ts - cin >= timedelta(minutes=cfg.int("checkout_after_minutes")):
-                        conn.execute("UPDATE attendance SET check_out = ? WHERE id = ?", (hms, att["id"]))
+                        # Linked to the timetable: leaving before the student's last class
+                        # of the day has ended is saved, but flagged as "Left early".
+                        until = last_class_end(conn, st, day)
+                        early = until if until and hm < until else None
+                        conn.execute("UPDATE attendance SET check_out = ?, left_early = ? WHERE id = ?",
+                                     (hms, early, att["id"]))
                         result = "OUT"
-                        reply = fmt_reply("OUT", f"Bye {name}", f"OUT {hm}")
-                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5]), st["chat_id"],
+                        reply = fmt_reply("OUT", f"Bye {name}", f"OUT {hm} EARLY" if early else f"OUT {hm}")
+                        notify = (msg_check_out(cfg, st, day, hms, att["check_in"][:5], early), st["chat_id"],
                                   ("out", st["name"], card_sub(st), hm,
-                                   f"Arrived {att['check_in'][:5]}  ·  {english_date(day)}", "Check-out", "Check-out"))
+                                   f"Arrived {att['check_in'][:5]}  ·  {english_date(day)}",
+                                   "Left early" if early else "Check-out", "Check-out"))
                     else:
                         result = "INFO"
                         reply = fmt_reply("INFO", f"Hi {name}", f"Already IN {att['check_in'][:5]}")
@@ -1172,7 +1183,9 @@ def process_scan(raw_uid, source="unknown", at=None):
         # gets their own check-in/out; the lecturer group only hears about unknown cards.
         # The student gets their own check-in/out. The lecturer group always gets unknown cards,
         # and every check-in/out too when "Send every check-in to the group" is on (Settings).
-        telegram_notify(cfg, text, chat, staff=card[0] == "unknown" or cfg.get("notify_group_scans") == "1")
+        # Unknown cards and early leavers always reach the staff group.
+        telegram_notify(cfg, text, chat, staff=card[0] == "unknown" or card[5] == "Left early"
+                        or cfg.get("notify_group_scans") == "1")
     print(f"[scan] {hms} {source:<8} {uid:<16} -> {reply}" + (" (offline)" if at else ""))
     return reply
 
@@ -1317,6 +1330,18 @@ def subject_overrides(conn):
     for r in conn.execute("SELECT subject_id, student_id, mode FROM subject_students").fetchall():
         ov.setdefault(r["subject_id"], {})[r["student_id"]] = r["mode"]
     return ov
+
+
+def last_class_end(conn, st, ds):
+    """'HH:MM' when the student's last class on day `ds` ends, from the timetable
+    (weekly classes, make-up classes, minus cancelled ones). None on a holiday or
+    a day without classes; then check-out follows only checkout_after_minutes."""
+    if conn.execute("SELECT 1 FROM holidays WHERE day = ?", (ds,)).fetchone():
+        return None
+    dmap, ov = dept_map(conn), subject_overrides(conn)
+    ends = [c["end_time"][:5] for c in day_sessions(conn, ds)
+            if not c["cancel_day"] and in_group(c, st, dmap, ov)]
+    return max(ends) if ends else None
 
 
 def leave_on(conn, student_id, ds):
@@ -1806,7 +1831,7 @@ def parse_day(s, default=None):
 def day_report(day):
     with db() as conn:
         rows = conn.execute(
-            "SELECT s.id, s.name, s.student_code, s.major, s.year, a.check_in, a.check_out, "
+            "SELECT s.id, s.name, s.student_code, s.major, s.year, a.check_in, a.check_out, a.left_early, "
             "COALESCE(a.status, 'Absent') AS status FROM students s "
             "LEFT JOIN attendance a ON a.student_id = s.id AND a.day = ? "
             "ORDER BY s.major, s.year, s.name", (day,)).fetchall()
@@ -2333,7 +2358,7 @@ def student_detail(sid):
         class_days = class_days_between(conn, first.isoformat(), last.isoformat()) if first <= last else set()
         hols = holidays_between(conn, first.isoformat(), nxt.isoformat())
         recs = {r["day"]: r for r in conn.execute(
-            "SELECT day, check_in, check_out, status FROM attendance WHERE student_id = ? AND day BETWEEN ? AND ?",
+            "SELECT day, check_in, check_out, left_early, status FROM attendance WHERE student_id = ? AND day BETWEEN ? AND ?",
             (sid, first.isoformat(), nxt.isoformat())).fetchall()}
         subjects = student_subjects(conn, cfg, sid)
         leaves = conn.execute("SELECT * FROM leaves WHERE student_id = ? ORDER BY first_day DESC", (sid,)).fetchall()
@@ -2358,7 +2383,8 @@ def student_detail(sid):
         if stt in ("Present", "Late", "Absent"):
             r = recs.get(ds)
             days.append({"day": ds, "label": long_date(date.fromisoformat(ds)), "status": stt,
-                         "check_in": r["check_in"] if r else None, "check_out": r["check_out"] if r else None})
+                         "check_in": r["check_in"] if r else None, "check_out": r["check_out"] if r else None,
+                         "left_early": r["left_early"] if r else None})
     days.reverse()
     c = {k: sum(d["status"] == k for d in days) for k in ("Present", "Late", "Absent")}
     counted = len(days)
@@ -2432,7 +2458,8 @@ def export_csv():
 
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Date", "Student ID", "Name", "Major", "Year", "Card UID", "Check-in", "Check-out", "Status"])
+    w.writerow(["Date", "Student ID", "Name", "Major", "Year", "Card UID", "Check-in", "Check-out", "Status",
+                "Left early (classes until)"])
     d = start
     while d <= end:
         ds = d.isoformat()
@@ -2440,7 +2467,8 @@ def export_csv():
             a = att.get((s["id"], ds))
             w.writerow([ds, s["student_code"] or "", s["name"], s["major"] or "", s["year"] or "", s["uid"],
                         a["check_in"] if a else "", (a["check_out"] or "") if a else "",
-                        ("Holiday" if ds in hols else a["status"] if a else "Absent")])
+                        ("Holiday" if ds in hols else a["status"] if a else "Absent"),
+                        (a["left_early"] or "") if a else ""])
         d += timedelta(days=1)
 
     data = buf.getvalue().encode("utf-8-sig")  # BOM so Excel detects UTF-8 (Khmer)

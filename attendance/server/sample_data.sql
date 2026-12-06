@@ -2,6 +2,9 @@
 -- Run it in Neon: Console -> your project -> SQL Editor -> paste -> Run.
 -- Keeps your admins and settings (Telegram, device key ...). Times are Cambodia time.
 
+-- 0) New column for "Left early" check-outs (the app also adds it by itself)
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS left_early TEXT;
+
 -- 1) Clear everything except admins and settings
 TRUNCATE class_closed, class_cancel, class_attendance, timetable, subject_students, subjects, leaves,
   student_photos, terms, attendance, scans, holidays, students, majors, departments RESTART IDENTITY CASCADE;
@@ -84,12 +87,16 @@ FROM subjects s WHERE s.code = 'IT201';   -- all IT Year 2 students (SE, NE, IT)
 
 -- 7) Gate history for the last 6 days (History page, trend chart, student calendar).
 --    Bora is always late; Piseth and Makara miss every second day.
-INSERT INTO attendance (student_id, day, check_in, check_out, status)
+--    Vanna leaves at 13:1x every third day, before her last class (IT201 until 15:30)
+--    ends -> "Left early". Everyone else checks out at 16:3x, after their classes.
+INSERT INTO attendance (student_id, day, check_in, check_out, status, left_early)
 SELECT st.id, to_char((now() AT TIME ZONE 'Asia/Phnom_Penh')::date - n, 'YYYY-MM-DD'),
        CASE WHEN st.student_code = 'IT24001' THEN '07:4' || (n % 10) || ':00'
             ELSE '07:0' || ((st.id + n) % 10) || ':00' END,
-       '16:3' || (n % 10) || ':00',
-       CASE WHEN st.student_code = 'IT24001' THEN 'Late' ELSE 'Present' END
+       CASE WHEN st.student_code = 'NE24002' AND n % 3 = 0 THEN '13:1' || (n % 10) || ':00'
+            ELSE '16:3' || (n % 10) || ':00' END,
+       CASE WHEN st.student_code = 'IT24001' THEN 'Late' ELSE 'Present' END,
+       CASE WHEN st.student_code = 'NE24002' AND n % 3 = 0 THEN '15:30' END
 FROM students st CROSS JOIN generate_series(1, 6) AS n
 WHERE NOT (st.student_code IN ('SE24002', 'MK25001') AND n % 2 = 0);
 
@@ -126,10 +133,12 @@ WHERE student_id = (SELECT id FROM students WHERE student_code = 'SE24003')
 INSERT INTO class_closed (timetable_id, day, closed_at)
 SELECT DISTINCT timetable_id, day, day || 'T23:00:00' FROM class_attendance;
 
--- Check: should show 2 departments, 10 students, 4 subjects, 43 classes a week, 60 class records, 1 term
+-- Check: should show 2 departments, 10 students, 4 subjects, 43 classes a week, 60 class records, 1 term,
+--        2 early check-outs
 SELECT (SELECT COUNT(*) FROM departments) AS departments,
        (SELECT COUNT(*) FROM students) AS students,
        (SELECT COUNT(*) FROM subjects) AS subjects,
        (SELECT COUNT(*) FROM timetable) AS classes_a_week,
        (SELECT COUNT(*) FROM class_attendance) AS class_records,
-       (SELECT COUNT(*) FROM terms) AS terms;
+       (SELECT COUNT(*) FROM terms) AS terms,
+       (SELECT COUNT(*) FROM attendance WHERE left_early IS NOT NULL) AS left_early;

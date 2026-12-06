@@ -57,7 +57,7 @@
 <div class="panel">
 <div class="panel-h"><h2>{{ _('Day by day') }}</h2></div>
 {% if days %}<ul class="daylist">{% for d in days %}<li>
-<div><b>{{ d.label }}</b><small class="num">{% if d.check_in %}{{ _('Time in') }} {{ d.check_in[:5] }}{% endif %}{% if d.check_out %} · {{ _('Time out') }} {{ d.check_out[:5] }}{% endif %}</small></div>
+<div><b>{{ d.label }}</b><small class="num">{% if d.check_in %}{{ _('Time in') }} {{ d.check_in[:5] }}{% endif %}{% if d.check_out %} · {{ _('Time out') }} {{ d.check_out[:5] }}{% if d.left_early %} ({{ _('Left early') }}){% endif %}{% endif %}</small></div>
 <span class="pill p-{{ d.status }}">{{ _('On time') if d.status == 'Present' else _(d.status) }}</span></li>{% endfor %}</ul>
 {% else %}<p class="empty-state">{{ _('No class days in this month yet.') }}</p>{% endif %}
 </div>
